@@ -2,73 +2,110 @@
   <main>
     <PageHeader eyebrow="Operação" title="Gravações">
       <template #default>
-        A autorização faz-se neste portal. A pontuação do motor, quando
-        existir, é um total de votos de alinhamento e não uma probabilidade.
+        A autorização faz-se neste portal. A pontuação do motor, quando existir,
+        é um total de votos de alinhamento e não uma probabilidade.
       </template>
       <template #actions>
         <span v-if="!pending && !error">{{ countLabel }}</span>
       </template>
     </PageHeader>
     <p v-if="!canWrite" class="note">Consulta apenas</p>
-    <div class="panel table-wrap">
-      <p v-if="pending" class="state-line">A carregar…</p>
-      <p v-else-if="error" class="state-line error">{{ error }}</p>
-      <p v-else-if="!recordings.length" class="state-line">Nenhuma gravação.</p>
-      <table v-else>
-        <thead>
-          <tr>
-            <th>Título</th>
-            <th>Artista</th>
-            <th>Autorização</th>
-            <th>Finalidade</th>
-            <th>Fingerprint</th>
-            <th>Actualização</th>
-            <th v-if="canWrite">Acção</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="recording in recordings" :key="recording.documentId">
-            <td>
-              {{ recording.title }}
-              <div class="muted">
-                {{ recording.versionLabel || 'sem versão' }}
-              </div>
-            </td>
-            <td>{{ recording.artist }}</td>
-            <td>
-              <StatusBadge :value="recording.authorizationStatus" />
-              <div v-if="recording.restrictions" class="muted">
-                {{ recording.restrictions }}
-              </div>
-            </td>
-            <td>{{ recording.purpose || '—' }}</td>
-            <td>
-              <StatusBadge :value="recording.fingerprint?.state" />
-              <div v-if="recording.fingerprint?.errorCode" class="muted">
-                {{ recording.fingerprint.errorCode }}
-              </div>
-            </td>
-            <td>{{ formatLuanda(recording.fingerprint?.updatedAt) }}</td>
-            <td v-if="canWrite">
-              <button
-                class="secondary"
-                type="button"
-                @click="openForm(recording)"
-              >
-                Alterar
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+    <div class="panel">
+      <div class="row" style="margin-bottom: 0.8rem">
+        <label class="search-field" style="margin: 0">
+          <AppIcon name="search" />
+          <input
+            v-model="query"
+            type="search"
+            placeholder="Pesquisar título ou artista"
+          />
+        </label>
+        <div class="chip-row">
+          <button
+            v-for="chip in chips"
+            :key="chip.id"
+            class="chip"
+            :class="{ active: statusFilter === chip.id }"
+            type="button"
+            @click="statusFilter = chip.id"
+          >
+            {{ chip.label }}
+          </button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <SkeletonBlock v-if="pending" />
+        <p v-else-if="error" class="state-line error">{{ error }}</p>
+        <EmptyState
+          v-else-if="!filtered.length"
+          title="Nenhuma gravação"
+          description="Ajuste a pesquisa ou importe uma referência."
+          icon="recordings"
+        />
+        <table v-else>
+          <thead>
+            <tr>
+              <th>Título</th>
+              <th>Artista</th>
+              <th>Autorização</th>
+              <th>Finalidade</th>
+              <th>Fingerprint</th>
+              <th>Actualização</th>
+              <th v-if="canWrite">Acção</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="recording in filtered"
+              :key="recording.documentId"
+              :class="{ clickable: canWrite }"
+              @click="canWrite && openForm(recording)"
+            >
+              <td>
+                {{ recording.title }}
+                <div class="muted">
+                  {{ recording.versionLabel || 'sem versão' }}
+                </div>
+              </td>
+              <td>{{ recording.artist }}</td>
+              <td>
+                <StatusBadge :value="recording.authorizationStatus" />
+                <div v-if="recording.restrictions" class="muted">
+                  {{ recording.restrictions }}
+                </div>
+              </td>
+              <td>{{ recording.purpose || '—' }}</td>
+              <td>
+                <StatusBadge :value="recording.fingerprint?.state" />
+                <div v-if="recording.fingerprint?.errorCode" class="muted">
+                  {{ recording.fingerprint.errorCode }}
+                </div>
+              </td>
+              <td class="mono">
+                {{ formatLuanda(recording.fingerprint?.updatedAt) }}
+              </td>
+              <td v-if="canWrite">
+                <button
+                  class="secondary"
+                  type="button"
+                  @click.stop="openForm(recording)"
+                >
+                  Alterar
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
-    <form
-      v-if="canWrite && selected"
-      class="panel"
-      @submit.prevent="save"
+    <SideDrawer
+      :open="Boolean(selected)"
+      eyebrow="Autorização"
+      :title="selected ? selected.title : 'Gravação'"
+      :description="selected ? selected.artist : ''"
+      @close="selected = null"
     >
-      <h2>{{ selected.title }} — {{ selected.artist }}</h2>
-      <div class="grid-2">
+      <form id="authorization-form" @submit.prevent="save">
         <label
           >Estado
           <select v-model="form.authorizationStatus" required>
@@ -81,23 +118,30 @@
           >Finalidade
           <input v-model="form.purpose" maxlength="2000" />
         </label>
-      </div>
-      <label
-        >Restrições
-        <textarea v-model="form.restrictions" maxlength="2000"></textarea>
-      </label>
-      <label
-        >Motivo
-        <textarea v-model="form.reason" required minlength="3" maxlength="512"></textarea>
-      </label>
-      <p v-if="saveError" class="error">{{ saveError }}</p>
-      <div class="form-actions">
+        <label
+          >Restrições
+          <textarea v-model="form.restrictions" maxlength="2000"></textarea>
+        </label>
+        <label
+          >Motivo
+          <textarea
+            v-model="form.reason"
+            required
+            minlength="3"
+            maxlength="512"
+          ></textarea>
+        </label>
+        <p v-if="saveError" class="error">{{ saveError }}</p>
+      </form>
+      <template #footer>
         <button class="secondary" type="button" @click="selected = null">
           Cancelar
         </button>
-        <button type="submit" :disabled="saving">Guardar autorização</button>
-      </div>
-    </form>
+        <button type="submit" form="authorization-form" :disabled="saving">
+          Guardar autorização
+        </button>
+      </template>
+    </SideDrawer>
   </main>
 </template>
 
@@ -118,10 +162,20 @@ type Recording = {
   fingerprint: Fingerprint | null
 }
 
+const chips = [
+  { id: 'all', label: 'Todas' },
+  { id: 'authorized', label: 'Autorizadas' },
+  { id: 'missing', label: 'Em falta' },
+  { id: 'suspended', label: 'Suspensas' },
+] as const
+
+const route = useRoute()
 const user = useSessionUser()
 const canWrite = computed(() => user.value?.role !== 'auditor')
 const requestFetch = useRequestFetch()
 const toast = useToast()
+const query = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const statusFilter = ref<(typeof chips)[number]['id']>('all')
 const {
   data,
   error: loadError,
@@ -135,8 +189,21 @@ const pending = computed(() => status.value === 'pending')
 const error = computed(() =>
   loadError.value ? errorMessage(loadError.value) : '',
 )
+const filtered = computed(() => {
+  const needle = query.value.trim().toLowerCase()
+  return recordings.value.filter((recording) => {
+    const matchesStatus =
+      statusFilter.value === 'all' ||
+      recording.authorizationStatus === statusFilter.value
+    const matchesQuery =
+      !needle ||
+      recording.title.toLowerCase().includes(needle) ||
+      recording.artist.toLowerCase().includes(needle)
+    return matchesStatus && matchesQuery
+  })
+})
 const countLabel = computed(() => {
-  const count = recordings.value.length
+  const count = filtered.value.length
   return count === 1 ? '1 registo' : `${count} registos`
 })
 
@@ -149,6 +216,13 @@ const form = reactive({
   restrictions: '',
   reason: '',
 })
+
+watch(
+  () => route.query.q,
+  (value) => {
+    if (typeof value === 'string') query.value = value
+  },
+)
 
 function openForm(recording: Recording) {
   selected.value = recording

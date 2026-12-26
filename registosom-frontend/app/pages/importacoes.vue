@@ -6,19 +6,37 @@
       description="Um ficheiro inválido não transforma o lote num sucesso. Reenviar a mesma chave não cria outra gravação."
     />
     <p v-if="!canWrite" class="note">Consulta apenas</p>
+    <div class="steps">
+      <div class="step">
+        <strong>1. Amostra</strong>
+        <span>Ficheiro de áudio da referência</span>
+      </div>
+      <div class="step">
+        <strong>2. Gravação</strong>
+        <span>Existente ou nova no repertório</span>
+      </div>
+      <div class="step">
+        <strong>3. Controlo</strong>
+        <span>Ficheiro inválido e chave de idempotência</span>
+      </div>
+    </div>
     <form class="panel" @submit.prevent="submit">
       <fieldset>
         <legend>Amostra</legend>
-        <label
-          >Ficheiro de áudio da amostra
-          <input type="file" accept="audio/*,.wav" @change="onAudio" />
-        </label>
+        <FileDrop
+          label="Ficheiro de áudio da amostra"
+          hint="Largue um WAV ou escolha no disco"
+          accept="audio/*,.wav"
+          :file-name="audio?.name"
+          :disabled="!canWrite"
+          @change="audio = $event"
+        />
       </fieldset>
       <fieldset>
         <legend>Gravação</legend>
         <label
           >Gravação existente
-          <select v-model="recordingId">
+          <select v-model="recordingId" :disabled="!canWrite">
             <option value="">Criar gravação nova</option>
             <option
               v-for="recording in recordings"
@@ -30,20 +48,28 @@
           </select>
         </label>
         <div v-if="!recordingId" class="grid-2">
-          <label>Título<input v-model="title" /></label>
-          <label>Artista<input v-model="artist" /></label>
+          <label>Título<input v-model="title" :disabled="!canWrite" /></label>
+          <label>Artista<input v-model="artist" :disabled="!canWrite" /></label>
         </div>
       </fieldset>
       <fieldset>
         <legend>Controlo</legend>
         <div class="grid-2">
-          <label
-            >Ficheiro inválido de controlo
-            <input type="file" @change="onInvalid" />
-          </label>
+          <FileDrop
+            label="Ficheiro inválido de controlo"
+            hint="Opcional. Serve para provar que o lote não fica sucesso total."
+            :file-name="invalid?.name"
+            :disabled="!canWrite"
+            @change="invalid = $event"
+          />
           <label
             >Chave de idempotência
-            <input v-model="idempotencyKey" class="mono" required />
+            <input
+              v-model="idempotencyKey"
+              class="mono"
+              required
+              :disabled="!canWrite"
+            />
           </label>
         </div>
       </fieldset>
@@ -58,19 +84,37 @@
           >
             Reenviar o mesmo lote
           </button>
-          <button class="secondary" type="button" @click="newKey">
+          <button
+            class="secondary"
+            type="button"
+            :disabled="!canWrite"
+            @click="newKey"
+          >
             Nova chave
           </button>
         </div>
-        <button type="submit" :disabled="pending || !canWrite">Enviar</button>
+        <button type="submit" :disabled="pending || !canWrite">
+          {{ pending ? 'A enviar…' : 'Enviar' }}
+        </button>
       </div>
     </form>
     <section v-if="batch" class="panel">
       <div class="section-head">
-        <h2>Estado</h2>
+        <h2>Estado do lote</h2>
         <StatusBadge :value="batch.status" />
       </div>
-      <div class="table-wrap">
+      <div class="timeline">
+        <div class="timeline-item">
+          <div>
+            <strong
+              >Lote {{ batch.completed ? 'concluído' : 'em curso' }}</strong
+            >
+            <div class="muted mono">{{ batch.id }}</div>
+          </div>
+          <StatusBadge :value="batch.status" />
+        </div>
+      </div>
+      <div class="table-wrap" style="margin-top: 0.85rem">
         <table>
           <thead>
             <tr>
@@ -150,12 +194,6 @@ const { data: recordingList } = await useAsyncData(
 )
 const recordings = computed(() => recordingList.value ?? [])
 
-function onAudio(event: Event) {
-  audio.value = (event.target as HTMLInputElement).files?.[0] ?? null
-}
-function onInvalid(event: Event) {
-  invalid.value = (event.target as HTMLInputElement).files?.[0] ?? null
-}
 function newKey() {
   idempotencyKey.value = crypto.randomUUID()
   lastForm.value = null

@@ -4,6 +4,7 @@ export type SessionUser = {
   displayName: string
   organisationId: string
   organisationDocumentId: string
+  organisationName?: string
   role: 'administrador' | 'gestor_repertorio' | 'auditor'
 }
 

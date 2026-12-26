@@ -5,34 +5,44 @@
       title="Limiares de laboratório"
       description="Os números são provisórios e não são metas aprovadas. A pontuação interna não é uma probabilidade."
     />
-    <article v-for="scenario in scenarios" :key="scenario.id" class="panel">
-      <div class="section-head">
-        <h2>{{ scenario.name }} · versão {{ scenario.version }}</h2>
-        <span v-if="scenario.active" class="badge success">Activa</span>
-      </div>
-      <dl class="metrics">
-        <div>
-          <dt>Picos mínimos</dt>
-          <dd>{{ scenario.thresholds.minPeaks }}</dd>
+    <p v-if="!canWrite" class="note">Consulta apenas</p>
+    <div v-if="!scenarios.length" class="panel">
+      <EmptyState
+        title="Nenhum cenário"
+        description="Ainda não há versões de limiares nesta organização."
+        icon="thresholds"
+      />
+    </div>
+    <div v-else class="timeline">
+      <article v-for="scenario in scenarios" :key="scenario.id" class="panel">
+        <div class="section-head">
+          <h2>{{ scenario.name }} · versão {{ scenario.version }}</h2>
+          <span v-if="scenario.active" class="badge success">Activa</span>
         </div>
-        <div>
-          <dt>Votos mínimos</dt>
-          <dd>{{ scenario.thresholds.minVotes }}</dd>
-        </div>
-        <div>
-          <dt>Razão de unicidade</dt>
-          <dd>{{ scenario.thresholds.uniquenessRatio }}</dd>
-        </div>
-        <div>
-          <dt>Concentração</dt>
-          <dd>{{ scenario.thresholds.minAlignmentConcentration }}</dd>
-        </div>
-      </dl>
-      <p class="muted">
-        Criado {{ formatLuanda(scenario.createdAt) }} · provisório:
-        {{ scenario.provisional ? 'sim' : 'não' }}
-      </p>
-    </article>
+        <dl class="metric-grid">
+          <MetricTile
+            label="Picos mínimos"
+            :value="scenario.thresholds.minPeaks"
+          />
+          <MetricTile
+            label="Votos mínimos"
+            :value="scenario.thresholds.minVotes"
+          />
+          <MetricTile
+            label="Razão de unicidade"
+            :value="scenario.thresholds.uniquenessRatio"
+          />
+          <MetricTile
+            label="Concentração"
+            :value="scenario.thresholds.minAlignmentConcentration"
+          />
+        </dl>
+        <p class="muted">
+          Criado {{ formatLuanda(scenario.createdAt) }} · provisório:
+          {{ scenario.provisional ? 'sim' : 'não' }}
+        </p>
+      </article>
+    </div>
     <form v-if="canWrite" class="panel" @submit.prevent="save">
       <h2>Nova versão</h2>
       <div class="grid-2">

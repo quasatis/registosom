@@ -10,5 +10,5 @@ export default defineNuxtRouteMiddleware(async (to) => {
     current.value = null
   }
   if (!current.value && to.path !== '/login') return navigateTo('/login')
-  if (current.value && to.path === '/login') return navigateTo('/gravacoes')
+  if (current.value && to.path === '/login') return navigateTo('/')
 })

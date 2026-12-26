@@ -7,6 +7,8 @@ export default defineNuxtConfig({
     '@fontsource/ibm-plex-sans/latin-400.css',
     '@fontsource/ibm-plex-sans/latin-500.css',
     '@fontsource/ibm-plex-sans/latin-600.css',
+    '@fontsource/ibm-plex-mono/latin-400.css',
+    '@fontsource/ibm-plex-mono/latin-500.css',
     '~/assets/main.css',
   ],
   runtimeConfig: {

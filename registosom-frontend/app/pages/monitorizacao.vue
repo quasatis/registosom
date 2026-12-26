@@ -4,40 +4,35 @@
       eyebrow="Operação"
       title="Monitorização"
       description="Uma fonte em execução envia janelas de áudio. A passagem só aparece depois de duas janelas aceites seguidas da mesma gravação."
-    />
+    >
+      <template #actions>
+        <span class="live-indicator">
+          <span class="live-dot" />
+          Em directo
+        </span>
+        <button v-if="canWrite" type="button" @click="drawerOpen = true">
+          <AppIcon name="plus" />
+          Nova fonte
+        </button>
+      </template>
+    </PageHeader>
     <p v-if="!canWrite" class="note">Consulta apenas</p>
-    <form v-if="canWrite" class="panel" @submit.prevent="createSource">
-      <h2>Nova fonte</h2>
-      <div class="grid-2">
-        <label
-          >Nome
-          <input v-model="form.name" required maxlength="128" />
-        </label>
-        <label
-          >Tipo
-          <select v-model="form.kind">
-            <option value="browser">Microfone</option>
-            <option value="stream">Fluxo</option>
-            <option value="device">Dispositivo</option>
-          </select>
-        </label>
-      </div>
-      <label v-if="form.kind !== 'browser'"
-        >{{ form.kind === 'stream' ? 'URL do fluxo' : 'Nome do dispositivo' }}
-        <input v-model="form.locator" required maxlength="1024" />
-      </label>
-      <p v-if="form.kind === 'device'" class="note">
-        O dispositivo é lido pelo captador no computador, não pelo browser.
-      </p>
-      <p v-if="formError" class="error">{{ formError }}</p>
-      <div class="form-actions">
-        <button type="submit" :disabled="saving">Criar fonte</button>
-      </div>
-    </form>
+    <p v-if="micActive" class="note">
+      Microfone activo. As janelas seguem enquanto esta página estiver aberta.
+    </p>
     <div class="panel table-wrap">
-      <p v-if="pending" class="state-line">A carregar…</p>
+      <SkeletonBlock v-if="pending" />
       <p v-else-if="loadError" class="state-line error">{{ loadError }}</p>
-      <p v-else-if="!sources.length" class="state-line">Nenhuma fonte.</p>
+      <EmptyState
+        v-else-if="!sources.length"
+        title="Nenhuma fonte"
+        description="Crie uma fonte de microfone, fluxo ou dispositivo para começar a captar."
+        icon="monitor"
+      >
+        <button v-if="canWrite" type="button" @click="drawerOpen = true">
+          Nova fonte
+        </button>
+      </EmptyState>
       <table v-else>
         <thead>
           <tr>
@@ -51,6 +46,7 @@
         <tbody>
           <tr v-for="source in sources" :key="source.id">
             <td>
+              <span v-if="source.status === 'running'" class="live-dot" />
               {{ source.name }}
               <div class="muted">{{ source.locator }}</div>
               <div v-if="source.errorMessage" class="muted">
@@ -61,7 +57,7 @@
             <td><StatusBadge :value="source.status" /></td>
             <td>
               <StatusBadge :value="source.lastWindow?.decision" />
-              <div class="muted">
+              <div class="muted mono">
                 {{ formatLuanda(source.lastWindow?.startedAt) }}
               </div>
             </td>
@@ -88,7 +84,44 @@
         </tbody>
       </table>
     </div>
-    <p v-if="micActive" class="note">Microfone activo. As janelas seguem enquanto esta página estiver aberta.</p>
+    <SideDrawer
+      :open="drawerOpen"
+      eyebrow="Monitorização"
+      title="Nova fonte"
+      description="O dispositivo é lido pelo captador no computador, não pelo browser."
+      @close="drawerOpen = false"
+    >
+      <form id="source-form" @submit.prevent="createSource">
+        <label
+          >Nome
+          <input v-model="form.name" required maxlength="128" />
+        </label>
+        <label
+          >Tipo
+          <select v-model="form.kind">
+            <option value="browser">Microfone</option>
+            <option value="stream">Fluxo</option>
+            <option value="device">Dispositivo</option>
+          </select>
+        </label>
+        <label v-if="form.kind !== 'browser'"
+          >{{ form.kind === 'stream' ? 'URL do fluxo' : 'Nome do dispositivo' }}
+          <input v-model="form.locator" required maxlength="1024" />
+        </label>
+        <p v-if="form.kind === 'device'" class="note">
+          O dispositivo é lido pelo captador no computador, não pelo browser.
+        </p>
+        <p v-if="formError" class="error">{{ formError }}</p>
+      </form>
+      <template #footer>
+        <button class="secondary" type="button" @click="drawerOpen = false">
+          Cancelar
+        </button>
+        <button type="submit" form="source-form" :disabled="saving">
+          Criar fonte
+        </button>
+      </template>
+    </SideDrawer>
   </main>
 </template>
 
@@ -115,6 +148,7 @@ const pending = ref(true)
 const loadError = ref('')
 const formError = ref('')
 const saving = ref(false)
+const drawerOpen = ref(false)
 const sources = ref<Source[]>([])
 const micActive = ref(false)
 const form = reactive({
@@ -154,6 +188,7 @@ async function createSource() {
     })
     form.name = ''
     form.locator = ''
+    drawerOpen.value = false
     toast.push('ok', 'Fonte criada.')
     await loadSources()
   } catch (cause) {
@@ -297,7 +332,11 @@ function encodeWav(samples: Float32Array, sampleRate: number) {
   let offset = 44
   for (const sample of samples) {
     const clipped = Math.max(-1, Math.min(1, sample))
-    view.setInt16(offset, clipped < 0 ? clipped * 0x8000 : clipped * 0x7fff, true)
+    view.setInt16(
+      offset,
+      clipped < 0 ? clipped * 0x8000 : clipped * 0x7fff,
+      true,
+    )
     offset += 2
   }
   return buffer

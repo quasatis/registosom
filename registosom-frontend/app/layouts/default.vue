@@ -1,140 +1,154 @@
 <template>
-  <div v-if="user" class="shell">
+  <div
+    v-if="user"
+    class="shell"
+    :class="{ collapsed: railCollapsed, 'nav-open': mobileNavOpen }"
+  >
+    <a class="skip-link" href="#conteudo">Saltar para o conteúdo</a>
+    <button
+      v-if="mobileNavOpen"
+      class="nav-backdrop mobile-only"
+      type="button"
+      aria-label="Fechar navegação"
+      @click="mobileNavOpen = false"
+    />
     <aside class="rail">
       <div class="brand">
-        <strong>Registosom</strong>
-        <span>Portal de operação</span>
+        <div class="brand-mark" aria-hidden="true">R</div>
+        <div class="brand-copy">
+          <strong>Registosom</strong>
+          <span>Consola de operação</span>
+        </div>
+        <button
+          class="icon-button mobile-only rail-close"
+          type="button"
+          aria-label="Fechar navegação"
+          @click="mobileNavOpen = false"
+        >
+          <AppIcon name="close" />
+        </button>
       </div>
       <nav aria-label="Secções">
+        <p class="nav-label">Painel</p>
+        <NuxtLink
+          v-for="item in grouped.painel"
+          :key="item.to"
+          class="nav-link"
+          :to="item.to"
+          @click="mobileNavOpen = false"
+        >
+          <AppIcon :name="item.icon" />
+          <span class="nav-text">{{ item.label }}</span>
+        </NuxtLink>
         <p class="nav-label">Operação</p>
-        <NuxtLink to="/gravacoes">
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-            <circle
-              cx="8"
-              cy="8"
-              r="5.25"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.5"
-            />
-            <circle cx="8" cy="8" r="1.25" fill="currentColor" />
-          </svg>
-          Gravações
-        </NuxtLink>
-        <NuxtLink to="/importacoes">
-          <svg
-            viewBox="0 0 16 16"
-            width="16"
-            height="16"
-            aria-hidden="true"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path d="M8 2.5v7" />
-            <path d="M5.5 5 8 2.5 10.5 5" />
-            <path d="M3 13.5h10" />
-          </svg>
-          Importação
-        </NuxtLink>
-        <NuxtLink to="/monitorizacao">
-          <svg
-            viewBox="0 0 16 16"
-            width="16"
-            height="16"
-            aria-hidden="true"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-          >
-            <path d="M2.5 8h2l1.5-3.5L8.5 12 10 8h3.5" />
-          </svg>
-          Monitorização
-        </NuxtLink>
-        <NuxtLink to="/passagens">
-          <svg
-            viewBox="0 0 16 16"
-            width="16"
-            height="16"
-            aria-hidden="true"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-          >
-            <path d="M3 4.5h10M3 8h10M3 11.5h7" />
-          </svg>
-          Passagens
-        </NuxtLink>
-        <NuxtLink to="/relatorios">
-          <svg
-            viewBox="0 0 16 16"
-            width="16"
-            height="16"
-            aria-hidden="true"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path d="M4 2.5h6.5L13 5v8.5H4z" />
-            <path d="M10.5 2.5V5H13" />
-            <path d="M6 8h5M6 10.5h5" />
-          </svg>
-          Relatórios
+        <NuxtLink
+          v-for="item in grouped.operacao"
+          :key="item.to"
+          class="nav-link"
+          :to="item.to"
+          @click="mobileNavOpen = false"
+        >
+          <AppIcon :name="item.icon" />
+          <span class="nav-text">{{ item.label }}</span>
         </NuxtLink>
         <p class="nav-label">Laboratório</p>
-        <NuxtLink to="/cenarios">
-          <svg
-            viewBox="0 0 16 16"
-            width="16"
-            height="16"
-            aria-hidden="true"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-          >
-            <path d="M3 4h10M3 8h10M3 12h10" />
-            <circle cx="6" cy="4" r="1.2" fill="currentColor" stroke="none" />
-            <circle cx="10" cy="8" r="1.2" fill="currentColor" stroke="none" />
-            <circle cx="7" cy="12" r="1.2" fill="currentColor" stroke="none" />
-          </svg>
-          Limiares
-        </NuxtLink>
-        <NuxtLink to="/avaliacoes">
-          <svg
-            viewBox="0 0 16 16"
-            width="16"
-            height="16"
-            aria-hidden="true"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-          >
-            <path d="M3 13V8M8 13V3M13 13V6" />
-          </svg>
-          Avaliações
+        <NuxtLink
+          v-for="item in grouped.laboratorio"
+          :key="item.to"
+          class="nav-link"
+          :to="item.to"
+          @click="mobileNavOpen = false"
+        >
+          <AppIcon :name="item.icon" />
+          <span class="nav-text">{{ item.label }}</span>
         </NuxtLink>
       </nav>
+      <div class="rail-foot">
+        <button
+          class="rail-toggle desktop-only"
+          type="button"
+          :aria-pressed="railCollapsed"
+          @click="toggleRail"
+        >
+          <AppIcon :name="railCollapsed ? 'expand' : 'collapse'" />
+          <span class="rail-foot-copy">{{
+            railCollapsed ? 'Expandir' : 'Recolher'
+          }}</span>
+        </button>
+      </div>
     </aside>
     <div class="workspace">
-      <header class="identity">
-        <div class="who">
-          <span class="name">{{ user.displayName }}</span>
-          <span class="role">{{ roleLabel }}</span>
+      <header class="topbar">
+        <div class="topbar-start">
+          <button
+            class="icon-button mobile-only"
+            type="button"
+            aria-label="Abrir navegação"
+            @click="mobileNavOpen = !mobileNavOpen"
+          >
+            <AppIcon name="menu" />
+          </button>
+          <nav class="breadcrumbs" aria-label="Localização">
+            <template v-if="route.path !== '/'">
+              <span>{{ pageGroup(route.path) }}</span>
+              <AppIcon name="chevron" :size="12" />
+            </template>
+            <strong>{{ pageTitle(route.path) }}</strong>
+          </nav>
         </div>
-        <button class="text" type="button" @click="logout">Sair</button>
+        <div class="topbar-end">
+          <button
+            class="palette-trigger"
+            type="button"
+            @click="paletteOpen = true"
+          >
+            <AppIcon name="search" />
+            <span>Pesquisar</span>
+            <kbd>Ctrl K</kbd>
+          </button>
+          <ClientOnly>
+            <span class="clock" title="Hora de Luanda">
+              <AppIcon name="clock" :size="14" />
+              {{ clock }}
+            </span>
+          </ClientOnly>
+          <span class="org-chip" :title="organisationLabel">
+            <AppIcon name="building" :size="14" />
+            {{ organisationLabel }}
+          </span>
+          <span v-if="!canWrite" class="audit-chip">Consulta apenas</span>
+          <div class="user-menu">
+            <button
+              class="user-chip"
+              type="button"
+              :aria-expanded="userMenuOpen"
+              @click="userMenuOpen = !userMenuOpen"
+            >
+              <span class="avatar">{{ initials }}</span>
+              <span class="who">
+                <span class="name">{{ user.displayName }}</span>
+                <span class="role">{{ roleLabel }}</span>
+              </span>
+            </button>
+            <div v-if="userMenuOpen" class="user-dropdown">
+              <p>
+                <strong>{{ user.displayName }}</strong>
+              </p>
+              <p class="email">{{ user.email }}</p>
+              <p class="muted">{{ roleLabel }}</p>
+              <button class="secondary" type="button" @click="logout">
+                <AppIcon name="logout" />
+                Sair
+              </button>
+            </div>
+          </div>
+        </div>
       </header>
-      <div class="canvas">
+      <div id="conteudo" class="canvas">
         <slot />
       </div>
     </div>
+    <CommandPalette />
     <ToastStack />
   </div>
   <div v-else class="bleed">
@@ -144,19 +158,47 @@
 </template>
 
 <script setup lang="ts">
-const roleLabels: Record<SessionUser['role'], string> = {
-  administrador: 'Administrador',
-  gestor_repertorio: 'Gestor de repertório',
-  auditor: 'Auditor',
-}
-
 const user = useSessionUser()
 const toast = useToast()
+const route = useRoute()
+const canWrite = useCanWrite()
+const railCollapsed = useRailCollapsed()
+const mobileNavOpen = useMobileNavOpen()
+const paletteOpen = useCommandPaletteOpen()
+const userMenuOpen = ref(false)
+const clock = ref(luandaClock())
+
+const grouped = {
+  painel: navItems.filter((item) => item.group === 'painel'),
+  operacao: navItems.filter((item) => item.group === 'operacao'),
+  laboratorio: navItems.filter((item) => item.group === 'laboratorio'),
+}
+
 const roleLabel = computed(() =>
   user.value ? roleLabels[user.value.role] : '',
 )
+const organisationLabel = computed(
+  () => user.value?.organisationName || 'Organização',
+)
+const initials = computed(() => {
+  const name = user.value?.displayName ?? ''
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('')
+})
+
+function toggleRail() {
+  railCollapsed.value = !railCollapsed.value
+  if (import.meta.client) {
+    localStorage.setItem('registosom-rail', railCollapsed.value ? '1' : '0')
+  }
+}
 
 async function logout() {
+  userMenuOpen.value = false
   try {
     await $fetch('/api/v1/sessions', { method: 'DELETE' })
     user.value = null
@@ -166,4 +208,33 @@ async function logout() {
     toast.push('error', errorMessage(cause))
   }
 }
+
+function onDocClick(event: MouseEvent) {
+  const target = event.target as HTMLElement | null
+  if (!target?.closest('.user-menu')) userMenuOpen.value = false
+}
+
+let clockTimer: ReturnType<typeof setInterval> | null = null
+
+onMounted(() => {
+  railCollapsed.value = localStorage.getItem('registosom-rail') === '1'
+  clock.value = luandaClock()
+  clockTimer = setInterval(() => {
+    clock.value = luandaClock()
+  }, 1000)
+  document.addEventListener('click', onDocClick)
+})
+
+onBeforeUnmount(() => {
+  if (clockTimer) clearInterval(clockTimer)
+  document.removeEventListener('click', onDocClick)
+})
+
+watch(
+  () => route.path,
+  () => {
+    mobileNavOpen.value = false
+    userMenuOpen.value = false
+  },
+)
 </script>

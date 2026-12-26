@@ -6,33 +6,37 @@
       description="Cada linha é uma passagem agregada. As horas estão no fuso de Luanda."
     >
       <template #actions>
+        <span class="live-indicator">
+          <span class="live-dot" />
+          Actualização automática
+        </span>
         <span v-if="!pending && !error">{{ countLabel }}</span>
       </template>
     </PageHeader>
-    <form class="panel" @submit.prevent="applyFilters">
-      <div class="grid-2">
-        <label
-          >Fonte
-          <select v-model="sourceId">
-            <option value="">Todas</option>
-            <option v-for="source in sources" :key="source.id" :value="source.id">
-              {{ source.name }}
-            </option>
-          </select>
-        </label>
-        <label
-          >Dia
-          <input v-model="day" type="date" />
-        </label>
-      </div>
-      <div class="form-actions">
-        <button type="submit">Filtrar</button>
-      </div>
-    </form>
+    <FilterBar @submit="applyFilters">
+      <label
+        >Fonte
+        <select v-model="sourceId">
+          <option value="">Todas</option>
+          <option v-for="source in sources" :key="source.id" :value="source.id">
+            {{ source.name }}
+          </option>
+        </select>
+      </label>
+      <label
+        >Dia
+        <input v-model="day" type="date" />
+      </label>
+    </FilterBar>
     <div class="panel table-wrap">
-      <p v-if="pending && !airplays.length" class="state-line">A carregar…</p>
+      <SkeletonBlock v-if="pending && !airplays.length" />
       <p v-else-if="error" class="state-line error">{{ error }}</p>
-      <p v-else-if="!airplays.length" class="state-line">Nenhuma passagem.</p>
+      <EmptyState
+        v-else-if="!airplays.length"
+        title="Nenhuma passagem"
+        description="Ajuste os filtros ou aguarde duas janelas aceites seguidas."
+        icon="airplays"
+      />
       <table v-else>
         <thead>
           <tr>
@@ -51,9 +55,9 @@
               {{ airplay.title || airplay.recordingDocumentId }}
               <div class="muted">{{ airplay.artist || '—' }}</div>
             </td>
-            <td>{{ formatLuanda(airplay.startedAt) }}</td>
-            <td>{{ formatLuanda(airplay.endedAt) }}</td>
-            <td>{{ durationLabel(airplay.durationMs) }}</td>
+            <td class="mono">{{ formatLuanda(airplay.startedAt) }}</td>
+            <td class="mono">{{ formatLuanda(airplay.endedAt) }}</td>
+            <td class="mono">{{ durationLabel(airplay.durationMs) }}</td>
             <td><StatusBadge :value="airplay.status" /></td>
           </tr>
         </tbody>
@@ -134,21 +138,6 @@ function queryPage(value: unknown) {
 function queryPageSize(value: unknown) {
   const parsed = Number(queryText(value) || DEFAULT_PAGE_SIZE)
   return PAGE_SIZES.includes(parsed) ? parsed : DEFAULT_PAGE_SIZE
-}
-
-function durationLabel(value: number | null) {
-  if (value === null) return '—'
-  const totalMs = Math.round(value / 1000)
-  const minutes = Math.floor(totalMs / 60)
-  const seconds = totalMs % 60
-  return `${minutes}:${String(seconds).padStart(2, '0')}`
-}
-
-function dayBounds(value: string) {
-  if (!value) return { from: '', to: '' }
-  const from = new Date(`${value}T00:00:00+01:00`)
-  const to = new Date(from.getTime() + 24 * 60 * 60 * 1000)
-  return { from: from.toISOString(), to: to.toISOString() }
 }
 
 async function syncQuery() {

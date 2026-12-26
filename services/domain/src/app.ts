@@ -20,6 +20,7 @@ type AuthUser = {
   displayName: string;
   organisationId: string;
   organisationDocumentId: string;
+  organisationName: string;
   role: Role;
 };
 
@@ -147,7 +148,7 @@ export async function buildApp() {
   app.post("/api/v1/sessions", async (request, reply) => {
     const body = z.object({ email: z.string().email(), password: z.string().min(1) }).parse(request.body);
     const rows = await query<SqlRow>(
-      `SELECT u.id, u.email, u.password_hash, u.display_name, m.role, m.organisation_id, o.document_id
+      `SELECT u.id, u.email, u.password_hash, u.display_name, m.role, m.organisation_id, o.document_id, o.display_name AS organisation_name
        FROM portal_user u
        JOIN membership m ON m.user_id = u.id
        JOIN organisation_ref o ON o.id = m.organisation_id
@@ -787,6 +788,7 @@ function publicUser(row: SqlRow) {
     displayName: row.display_name,
     organisationId: row.organisation_id,
     organisationDocumentId: row.document_id,
+    organisationName: row.organisation_name,
     role: row.role,
   };
 }
@@ -806,7 +808,7 @@ async function authenticate(request: FastifyRequest, roles?: Role[]): Promise<Au
   const token = bearer(request);
   if (!token) throw new HttpError(401, "UNAUTHENTICATED", "Sessão em falta.");
   const rows = await query<SqlRow>(
-    `SELECT u.id, u.email, u.display_name, m.role, m.organisation_id, o.document_id
+    `SELECT u.id, u.email, u.display_name, m.role, m.organisation_id, o.document_id, o.display_name AS organisation_name
      FROM session s
      JOIN portal_user u ON u.id = s.user_id
      JOIN membership m ON m.user_id = u.id

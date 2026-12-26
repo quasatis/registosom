@@ -7,41 +7,47 @@
     />
     <div class="panel toolbar">
       <button type="button" :disabled="pending || !canWrite" @click="start">
-        Correr avaliação sintética
+        {{ pending ? 'A correr…' : 'Correr avaliação sintética' }}
       </button>
       <StatusBadge v-if="run" :value="run.status" />
     </div>
+    <p v-if="!canWrite" class="note">Consulta apenas</p>
     <p v-if="error" class="error">{{ error }}</p>
+    <div v-if="!run" class="panel">
+      <EmptyState
+        title="Nenhuma avaliação nesta sessão"
+        description="Corra a avaliação sintética para ver precisão, recuperação e o catálogo de produção."
+        icon="evaluations"
+      />
+    </div>
     <template v-if="run?.metrics">
       <section class="panel">
         <h2>Catálogo sintético</h2>
-        <dl class="metrics">
-          <div>
-            <dt>Precisão</dt>
-            <dd>{{ percent(run.metrics.synthetic.precision) }}</dd>
-          </div>
-          <div>
-            <dt>Recuperação</dt>
-            <dd>{{ percent(run.metrics.synthetic.recall) }}</dd>
-          </div>
-          <div>
-            <dt>Falsos positivos por hora</dt>
-            <dd>{{ run.metrics.synthetic.falsePositivesPerHour ?? '—' }}</dd>
-          </div>
-          <div>
-            <dt>Erro temporal mediano (ms)</dt>
-            <dd>
-              {{ run.metrics.synthetic.medianAbsoluteTemporalErrorMs ?? '—' }}
-            </dd>
-          </div>
-          <div>
-            <dt>Latência média (ms)</dt>
-            <dd>{{ run.metrics.synthetic.meanLatencyMs ?? '—' }}</dd>
-          </div>
-          <div>
-            <dt>Cobertura do catálogo</dt>
-            <dd>{{ percent(run.metrics.synthetic.catalogCoverage) }}</dd>
-          </div>
+        <dl class="metric-grid">
+          <MetricTile
+            label="Precisão"
+            :value="percentLabel(run.metrics.synthetic.precision)"
+          />
+          <MetricTile
+            label="Recuperação"
+            :value="percentLabel(run.metrics.synthetic.recall)"
+          />
+          <MetricTile
+            label="Falsos positivos por hora"
+            :value="run.metrics.synthetic.falsePositivesPerHour ?? '—'"
+          />
+          <MetricTile
+            label="Erro temporal mediano (ms)"
+            :value="run.metrics.synthetic.medianAbsoluteTemporalErrorMs ?? '—'"
+          />
+          <MetricTile
+            label="Latência média (ms)"
+            :value="run.metrics.synthetic.meanLatencyMs ?? '—'"
+          />
+          <MetricTile
+            label="Cobertura do catálogo"
+            :value="percentLabel(run.metrics.synthetic.catalogCoverage)"
+          />
         </dl>
       </section>
       <section class="panel">
@@ -49,34 +55,34 @@
         <p v-if="!run.metrics.authorized" class="muted">
           Não foi fornecido um conjunto autorizado em datasets/autorizado.
         </p>
-        <dl v-else class="metrics">
-          <div>
-            <dt>Precisão</dt>
-            <dd>{{ percent(run.metrics.authorized.precision) }}</dd>
-          </div>
-          <div>
-            <dt>Recuperação</dt>
-            <dd>{{ percent(run.metrics.authorized.recall) }}</dd>
-          </div>
-          <div>
-            <dt>Falsos positivos por hora</dt>
-            <dd>{{ run.metrics.authorized.falsePositivesPerHour ?? '—' }}</dd>
-          </div>
+        <dl v-else class="metric-grid">
+          <MetricTile
+            label="Precisão"
+            :value="percentLabel(run.metrics.authorized.precision)"
+          />
+          <MetricTile
+            label="Recuperação"
+            :value="percentLabel(run.metrics.authorized.recall)"
+          />
+          <MetricTile
+            label="Falsos positivos por hora"
+            :value="run.metrics.authorized.falsePositivesPerHour ?? '—'"
+          />
         </dl>
         <h2>Catálogo de produção</h2>
-        <dl class="metrics">
-          <div>
-            <dt>Autorizadas</dt>
-            <dd>{{ run.metrics.productionCatalog.authorized }}</dd>
-          </div>
-          <div>
-            <dt>Indexadas</dt>
-            <dd>{{ run.metrics.productionCatalog.indexed }}</dd>
-          </div>
-          <div>
-            <dt>Cobertura</dt>
-            <dd>{{ percent(run.metrics.productionCatalog.coverage) }}</dd>
-          </div>
+        <dl class="metric-grid">
+          <MetricTile
+            label="Autorizadas"
+            :value="run.metrics.productionCatalog.authorized"
+          />
+          <MetricTile
+            label="Indexadas"
+            :value="run.metrics.productionCatalog.indexed"
+          />
+          <MetricTile
+            label="Cobertura"
+            :value="percentLabel(run.metrics.productionCatalog.coverage)"
+          />
         </dl>
       </section>
       <section class="panel table-wrap">
@@ -141,11 +147,6 @@ const canWrite = computed(() => user.value?.role !== 'auditor')
 const pending = ref(false)
 const error = ref('')
 const run = ref<Run | null>(null)
-
-function percent(value: number | null | undefined) {
-  if (value === null || value === undefined) return '—'
-  return `${Math.round(value * 1000) / 10}%`
-}
 
 async function start() {
   pending.value = true

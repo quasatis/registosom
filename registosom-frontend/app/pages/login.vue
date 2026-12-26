@@ -2,13 +2,24 @@
   <main class="login">
     <section class="login-brand">
       <div>
+        <div class="brand-mark" aria-hidden="true">R</div>
         <strong>Registosom</strong>
-        <p>Portal de operação do reconhecimento experimental.</p>
+        <p>
+          Consola de operação do reconhecimento acústico. Autorização,
+          monitorização e relatórios de utilização no mesmo portal.
+        </p>
+      </div>
+      <div class="login-meta">
+        <span>Ambiente experimental</span>
+        <span>Fuso de apresentação: Africa/Luanda</span>
+        <span>A pontuação do motor não é uma probabilidade</span>
       </div>
     </section>
     <section class="login-panel">
       <form @submit.prevent="submit">
+        <p class="eyebrow">Acesso ao portal</p>
         <h1>Iniciar sessão</h1>
+        <p class="lede">Use a conta da sua organização.</p>
         <label
           >Correio electrónico
           <input
@@ -27,8 +38,10 @@
             required
           />
         </label>
-        <p v-if="error" class="error">{{ error }}</p>
-        <button type="submit" :disabled="pending">Entrar</button>
+        <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <button type="submit" :disabled="pending">
+          {{ pending ? 'A entrar…' : 'Entrar' }}
+        </button>
       </form>
     </section>
   </main>
@@ -51,7 +64,7 @@ async function submit() {
     })
     useSessionUser().value = session.user
     toast.push('ok', 'Sessão iniciada.')
-    await navigateTo('/gravacoes')
+    await navigateTo('/')
   } catch (cause) {
     error.value = errorMessage(cause)
     toast.push('error', error.value)

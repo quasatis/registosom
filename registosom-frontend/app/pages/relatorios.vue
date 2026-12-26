@@ -5,55 +5,53 @@
       title="Relatórios"
       description="O tempo sem janelas é sem captação. Não prova ausência de música. As horas estão no fuso de Luanda."
     />
-    <form class="panel" @submit.prevent="applyFilters">
-      <div class="grid-2">
-        <label
-          >Fonte
-          <select v-model="sourceId">
-            <option value="">Todas</option>
-            <option v-for="source in sources" :key="source.id" :value="source.id">
-              {{ source.name }}
-            </option>
-          </select>
-        </label>
-        <label
-          >Gravação
-          <select v-model="recordingId">
-            <option value="">Todas</option>
-            <option
-              v-for="recording in recordings"
-              :key="recording.documentId"
-              :value="recording.documentId"
-            >
-              {{ recording.title }} — {{ recording.artist }}
-            </option>
-          </select>
-        </label>
-        <label
-          >De
-          <input v-model="fromDay" type="date" required />
-        </label>
-        <label
-          >Até
-          <input v-model="toDay" type="date" required />
-        </label>
-        <label
-          >Estado
-          <select v-model="status">
-            <option value="">Todos</option>
-            <option value="open">Aberta</option>
-            <option value="closed">Fechada</option>
-          </select>
-        </label>
-      </div>
-      <div class="form-actions">
+    <FilterBar @submit="applyFilters">
+      <label
+        >Fonte
+        <select v-model="sourceId">
+          <option value="">Todas</option>
+          <option v-for="source in sources" :key="source.id" :value="source.id">
+            {{ source.name }}
+          </option>
+        </select>
+      </label>
+      <label
+        >Gravação
+        <select v-model="recordingId">
+          <option value="">Todas</option>
+          <option
+            v-for="recording in recordings"
+            :key="recording.documentId"
+            :value="recording.documentId"
+          >
+            {{ recording.title }} — {{ recording.artist }}
+          </option>
+        </select>
+      </label>
+      <label
+        >De
+        <input v-model="fromDay" type="date" required />
+      </label>
+      <label
+        >Até
+        <input v-model="toDay" type="date" required />
+      </label>
+      <label
+        >Estado
+        <select v-model="status">
+          <option value="">Todos</option>
+          <option value="open">Aberta</option>
+          <option value="closed">Fechada</option>
+        </select>
+      </label>
+      <template #actions>
         <button
           class="secondary"
           type="button"
           :disabled="pending || exporting || !report"
           @click="exportReport('csv')"
         >
-          Exportar CSV
+          CSV
         </button>
         <button
           class="secondary"
@@ -61,7 +59,7 @@
           :disabled="pending || exporting || !report"
           @click="exportReport('xlsx')"
         >
-          Exportar Excel
+          Excel
         </button>
         <button
           class="secondary"
@@ -69,51 +67,56 @@
           :disabled="pending || exporting || !report"
           @click="exportReport('pdf')"
         >
-          Exportar PDF
+          PDF
         </button>
-        <button type="submit">Filtrar</button>
-      </div>
-    </form>
+      </template>
+    </FilterBar>
     <p v-if="error" class="error">{{ error }}</p>
+    <section v-if="pending && !report" class="panel">
+      <SkeletonBlock :rows="6" />
+    </section>
     <section v-if="report" class="panel">
-      <h2>Cobertura e decisões</h2>
-      <dl class="metrics">
-        <div>
-          <dt>Passagens</dt>
-          <dd>{{ report.plays.count }}</dd>
-        </div>
-        <div>
-          <dt>Duração identificada</dt>
-          <dd>{{ durationLabel(report.plays.identifiedDurationMs) }}</dd>
-        </div>
-        <div>
-          <dt>Tempo captado</dt>
-          <dd>{{ durationLabel(report.coverage.capturedMs) }}</dd>
-        </div>
-        <div>
-          <dt>Sem captação</dt>
-          <dd>{{ durationLabel(report.coverage.uncoveredMs) }}</dd>
-        </div>
-        <div>
-          <dt>Cobertura</dt>
-          <dd>{{ percent(report.coverage.ratio) }}</dd>
-        </div>
-        <div>
-          <dt>Sem correspondência</dt>
-          <dd>{{ report.windows.unknown }}</dd>
-        </div>
-        <div>
-          <dt>Ambíguas</dt>
-          <dd>{{ report.windows.ambiguous }}</dd>
-        </div>
-        <div>
-          <dt>Sinal insuficiente</dt>
-          <dd>{{ report.windows.insufficient_signal }}</dd>
-        </div>
-        <div>
-          <dt>Janelas falhadas</dt>
-          <dd>{{ report.windows.failed }}</dd>
-        </div>
+      <div class="section-head">
+        <h2>Cobertura e decisões</h2>
+        <strong>{{ percentLabel(report.coverage.ratio) }}</strong>
+      </div>
+      <div class="coverage-meter" aria-hidden="true">
+        <span
+          :style="{ width: `${Math.round(report.coverage.ratio * 100)}%` }"
+        />
+      </div>
+      <dl class="metric-grid">
+        <MetricTile label="Passagens" :value="report.plays.count" />
+        <MetricTile
+          label="Duração identificada"
+          :value="durationLabel(report.plays.identifiedDurationMs)"
+        />
+        <MetricTile
+          label="Tempo captado"
+          :value="durationLabel(report.coverage.capturedMs)"
+        />
+        <MetricTile
+          label="Sem captação"
+          :value="durationLabel(report.coverage.uncoveredMs)"
+        />
+        <MetricTile
+          label="Cobertura"
+          :value="percentLabel(report.coverage.ratio)"
+        />
+        <MetricTile
+          label="Sem correspondência"
+          :value="report.windows.unknown"
+        />
+        <MetricTile label="Ambíguas" :value="report.windows.ambiguous" />
+        <MetricTile
+          label="Sinal insuficiente"
+          :value="report.windows.insufficient_signal"
+        />
+        <MetricTile
+          label="Janelas falhadas"
+          :value="report.windows.failed"
+          :tone="report.windows.failed ? 'danger' : undefined"
+        />
       </dl>
       <p class="muted">
         Sem captação é o tempo do período sem janelas recebidas. Não é silêncio
@@ -125,10 +128,13 @@
         <h2>Passagens identificadas</h2>
         <span v-if="report">{{ playCountLabel }}</span>
       </div>
-      <p v-if="pending && !report" class="state-line">A carregar…</p>
-      <p v-else-if="report && !report.airplays.data.length" class="state-line">
-        Nenhuma passagem neste período.
-      </p>
+      <SkeletonBlock v-if="pending && !report" />
+      <EmptyState
+        v-else-if="report && !report.airplays.data.length"
+        title="Nenhuma passagem neste período"
+        description="Alargue o intervalo ou escolha outra fonte."
+        icon="airplays"
+      />
       <table v-else-if="report">
         <thead>
           <tr>
@@ -147,9 +153,9 @@
               {{ airplay.title || airplay.recordingDocumentId }}
               <div class="muted">{{ airplay.artist || '—' }}</div>
             </td>
-            <td>{{ formatLuanda(airplay.startedAt) }}</td>
-            <td>{{ formatLuanda(airplay.endedAt) }}</td>
-            <td>{{ durationLabel(airplay.durationMs) }}</td>
+            <td class="mono">{{ formatLuanda(airplay.startedAt) }}</td>
+            <td class="mono">{{ formatLuanda(airplay.endedAt) }}</td>
+            <td class="mono">{{ durationLabel(airplay.durationMs) }}</td>
             <td><StatusBadge :value="airplay.status" /></td>
           </tr>
         </tbody>
@@ -170,10 +176,13 @@
         <h2>Janelas sem identificação</h2>
         <span v-if="report">{{ unknownCountLabel }}</span>
       </div>
-      <p v-if="pending && !report" class="state-line">A carregar…</p>
-      <p v-else-if="report && !report.unknowns.data.length" class="state-line">
-        Nenhuma janela desconhecida, ambígua ou insuficiente neste período.
-      </p>
+      <SkeletonBlock v-if="pending && !report" />
+      <EmptyState
+        v-else-if="report && !report.unknowns.data.length"
+        title="Nenhuma janela sem identificação"
+        description="Não há janelas desconhecidas, ambíguas ou insuficientes neste período."
+        icon="monitor"
+      />
       <table v-else-if="report">
         <thead>
           <tr>
@@ -186,8 +195,8 @@
         <tbody>
           <tr v-for="window in report.unknowns.data" :key="window.id">
             <td>{{ window.sourceName }}</td>
-            <td>{{ formatLuanda(window.startedAt) }}</td>
-            <td>{{ formatLuanda(window.endedAt) }}</td>
+            <td class="mono">{{ formatLuanda(window.startedAt) }}</td>
+            <td class="mono">{{ formatLuanda(window.endedAt) }}</td>
             <td><StatusBadge :value="window.decision" /></td>
           </tr>
         </tbody>
@@ -310,41 +319,6 @@ function queryPageSize(value: unknown) {
   return PAGE_SIZES.includes(parsed) ? parsed : DEFAULT_PAGE_SIZE
 }
 
-function luandaToday() {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Africa/Luanda',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date())
-}
-
-function dayStart(value: string) {
-  return new Date(`${value}T00:00:00+01:00`)
-}
-
-function periodBounds(fromValue: string, toValue: string) {
-  const from = dayStart(fromValue)
-  const to = new Date(dayStart(toValue).getTime() + 24 * 60 * 60 * 1000)
-  return { from: from.toISOString(), to: to.toISOString() }
-}
-
-function durationLabel(value: number | null) {
-  if (value === null) return '—'
-  const totalSeconds = Math.round(value / 1000)
-  const hours = Math.floor(totalSeconds / 3600)
-  const minutes = Math.floor((totalSeconds % 3600) / 60)
-  const seconds = totalSeconds % 60
-  if (hours > 0) {
-    return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
-  }
-  return `${minutes}:${String(seconds).padStart(2, '0')}`
-}
-
-function percent(value: number) {
-  return `${Math.round(value * 1000) / 10}%`
-}
-
 async function syncQuery() {
   const query: Record<string, string> = {}
   if (sourceId.value) query.sourceId = sourceId.value
@@ -371,7 +345,9 @@ async function load() {
   applied.status = status.value
   try {
     if (applied.toDay < applied.fromDay) {
-      throw new Error('A data final deve ser igual ou posterior à data inicial.')
+      throw new Error(
+        'A data final deve ser igual ou posterior à data inicial.',
+      )
     }
     const bounds = periodBounds(applied.fromDay, applied.toDay)
     const query = new URLSearchParams()
@@ -382,9 +358,12 @@ async function load() {
     query.set('unknownPage', String(unknownPage.value))
     query.set('unknownLimit', String(unknownPageSize.value))
     if (applied.sourceId) query.set('sourceId', applied.sourceId)
-    if (applied.recordingId) query.set('recordingDocumentId', applied.recordingId)
+    if (applied.recordingId)
+      query.set('recordingDocumentId', applied.recordingId)
     if (applied.status) query.set('status', applied.status)
-    report.value = await requestFetch<UsageReport>(`/api/v1/usage-reports?${query}`)
+    report.value = await requestFetch<UsageReport>(
+      `/api/v1/usage-reports?${query}`,
+    )
     page.value = report.value.airplays.page
     pageSize.value = report.value.airplays.limit
     unknownPage.value = report.value.unknowns.page
@@ -417,7 +396,8 @@ async function exportReport(format: 'csv' | 'xlsx' | 'pdf') {
     query.set('from', bounds.from)
     query.set('to', bounds.to)
     if (applied.sourceId) query.set('sourceId', applied.sourceId)
-    if (applied.recordingId) query.set('recordingDocumentId', applied.recordingId)
+    if (applied.recordingId)
+      query.set('recordingDocumentId', applied.recordingId)
     if (applied.status) query.set('status', applied.status)
     const payload = await requestFetch<Blob>(
       `/api/v1/usage-reports.${format}?${query}`,
