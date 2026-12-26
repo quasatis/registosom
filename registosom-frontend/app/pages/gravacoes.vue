@@ -27,14 +27,14 @@
             class="chip"
             :class="{ active: statusFilter === chip.id }"
             type="button"
-            @click="statusFilter = chip.id"
+            @click="setStatus(chip.id)"
           >
             {{ chip.label }}
           </button>
         </div>
       </div>
       <div class="table-wrap">
-        <template v-if="pending">
+        <template v-if="pending && !recordings.length">
           <p class="load-status">
             <BusySpinner />
             A carregar…
@@ -43,7 +43,7 @@
         </template>
         <p v-else-if="error" class="state-line error">{{ error }}</p>
         <EmptyState
-          v-else-if="!filtered.length"
+          v-else-if="!recordings.length"
           title="Nenhuma gravação"
           description="Ajuste a pesquisa ou importe uma referência."
           icon="recordings"
@@ -62,7 +62,7 @@
           </thead>
           <tbody>
             <tr
-              v-for="recording in filtered"
+              v-for="recording in recordings"
               :key="recording.documentId"
               :class="{ clickable: canWrite }"
               @click="canWrite && openForm(recording)"
@@ -102,6 +102,16 @@
             </tr>
           </tbody>
         </table>
+        <TablePagination
+          v-if="!error"
+          :page="page"
+          :page-size="pageSize"
+          :total="total"
+          :disabled="pending"
+          item-label="gravações"
+          @update:page="onPage"
+          @update:page-size="onPageSize"
+        />
       </div>
     </div>
     <SideDrawer
@@ -153,6 +163,13 @@
 </template>
 
 <script setup lang="ts">
+import {
+  DEFAULT_PAGE_SIZE,
+  queryPage,
+  queryPageSize,
+  queryText,
+} from '~/composables/pagination'
+
 type Fingerprint = {
   state: string
   errorCode: string | null
@@ -168,6 +185,13 @@ type Recording = {
   restrictions: string | null
   fingerprint: Fingerprint | null
 }
+type RecordingPage = {
+  data: Recording[]
+  page: number
+  limit: number
+  total: number
+  pageCount: number
+}
 
 const chips = [
   { id: 'all', label: 'Todas' },
@@ -177,42 +201,24 @@ const chips = [
 ] as const
 
 const route = useRoute()
+const router = useRouter()
 const user = useSessionUser()
 const canWrite = computed(() => user.value?.role !== 'auditor')
 const requestFetch = useRequestFetch()
 const toast = useToast()
-const query = ref(typeof route.query.q === 'string' ? route.query.q : '')
-const statusFilter = ref<(typeof chips)[number]['id']>('all')
-const {
-  data,
-  error: loadError,
-  status,
-  refresh,
-} = await useAsyncData('gravacoes-recordings', () =>
-  requestFetch<{ data: Recording[] }>('/api/v1/recordings?limit=100'),
+const query = ref(queryText(route.query.q))
+const statusFilter = ref<(typeof chips)[number]['id']>(
+  chips.some((chip) => chip.id === route.query.status)
+    ? (route.query.status as (typeof chips)[number]['id'])
+    : 'all',
 )
-const recordings = computed(() => data.value?.data ?? [])
-const pending = computed(() => status.value === 'pending')
-const error = computed(() =>
-  loadError.value ? errorMessage(loadError.value) : '',
-)
-const filtered = computed(() => {
-  const needle = query.value.trim().toLowerCase()
-  return recordings.value.filter((recording) => {
-    const matchesStatus =
-      statusFilter.value === 'all' ||
-      recording.authorizationStatus === statusFilter.value
-    const matchesQuery =
-      !needle ||
-      recording.title.toLowerCase().includes(needle) ||
-      recording.artist.toLowerCase().includes(needle)
-    return matchesStatus && matchesQuery
-  })
-})
-const countLabel = computed(() => {
-  const count = filtered.value.length
-  return count === 1 ? '1 registo' : `${count} registos`
-})
+const page = ref(queryPage(route.query.page))
+const pageSize = ref(queryPageSize(route.query.limit))
+const recordings = ref<Recording[]>([])
+const total = ref(0)
+const pending = ref(true)
+const error = ref('')
+const loaded = ref(false)
 
 const selected = ref<Recording | null>(null)
 const saving = ref(false)
@@ -224,10 +230,85 @@ const form = reactive({
   reason: '',
 })
 
+let searchTimer: ReturnType<typeof setTimeout> | null = null
+let requestSeq = 0
+
+const countLabel = computed(() => {
+  return total.value === 1 ? '1 registo' : `${total.value} registos`
+})
+
+async function syncQuery() {
+  const next: Record<string, string> = {}
+  if (query.value.trim()) next.q = query.value.trim()
+  if (statusFilter.value !== 'all') next.status = statusFilter.value
+  if (page.value > 1) next.page = String(page.value)
+  if (pageSize.value !== DEFAULT_PAGE_SIZE) next.limit = String(pageSize.value)
+  await router.replace({ query: next })
+}
+
+async function load(quiet = false) {
+  const seq = ++requestSeq
+  if (!quiet) {
+    pending.value = true
+    error.value = ''
+  }
+  try {
+    const params = new URLSearchParams({
+      page: String(page.value),
+      limit: String(pageSize.value),
+    })
+    if (query.value.trim()) params.set('q', query.value.trim())
+    if (statusFilter.value !== 'all') params.set('status', statusFilter.value)
+    const payload = await requestFetch<RecordingPage>(
+      `/api/v1/recordings?${params}`,
+    )
+    if (seq !== requestSeq) return
+    recordings.value = payload.data
+    total.value = payload.total
+    page.value = payload.page
+    pageSize.value = payload.limit
+    error.value = ''
+    loaded.value = true
+    if (!quiet) await syncQuery()
+  } catch (cause) {
+    if (seq !== requestSeq) return
+    if (!quiet || !loaded.value) error.value = errorMessage(cause)
+  } finally {
+    if (seq === requestSeq && !quiet) pending.value = false
+  }
+}
+
+async function setStatus(next: (typeof chips)[number]['id']) {
+  if (statusFilter.value === next) return
+  statusFilter.value = next
+  page.value = 1
+  await load()
+}
+
+async function onPage(next: number) {
+  page.value = next
+  await load()
+}
+
+async function onPageSize(next: number) {
+  pageSize.value = next
+  page.value = 1
+  await load()
+}
+
+watch(query, () => {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    page.value = 1
+    void load()
+  }, 250)
+})
+
 watch(
   () => route.query.q,
   (value) => {
-    if (typeof value === 'string') query.value = value
+    const next = queryText(value)
+    if (next !== query.value) query.value = next
   },
 )
 
@@ -257,10 +338,10 @@ async function save() {
     })
     toast.push('ok', 'Autorização guardada.')
     selected.value = null
-    await refresh()
+    await load(true)
     for (let attempt = 0; attempt < 8; attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, 2000))
-      await refresh()
+      await load(true)
       const current = recordings.value.find(
         (item) => item.documentId === documentId,
       )
@@ -275,4 +356,13 @@ async function save() {
     saving.value = false
   }
 }
+
+onMounted(() => {
+  void load()
+})
+
+onBeforeUnmount(() => {
+  if (searchTimer) clearTimeout(searchTimer)
+  requestSeq += 1
+})
 </script>

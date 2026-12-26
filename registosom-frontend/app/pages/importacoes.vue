@@ -131,7 +131,7 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-for="item in batch.items" :key="item.itemKey">
+            <tr v-for="item in itemPage.data" :key="item.itemKey">
               <td>{{ item.filename }}</td>
               <td><StatusBadge :value="item.status" /></td>
               <td>{{ item.errorMessage || errorLabelOf(item.errorCode) }}</td>
@@ -140,12 +140,26 @@
             </tr>
           </tbody>
         </table>
+        <TablePagination
+          :page="itemPage.page"
+          :page-size="itemPageSize"
+          :total="itemPage.total"
+          item-label="itens"
+          @update:page="itemPageNumber = $event"
+          @update:page-size="onItemPageSize"
+        />
       </div>
     </section>
   </main>
 </template>
 
 <script setup lang="ts">
+import {
+  DEFAULT_PAGE_SIZE,
+  LOOKUP_LIMIT,
+  slicePage,
+} from '~/composables/pagination'
+
 type Recording = { documentId: string; title: string; artist: string }
 type ImportItem = {
   itemKey: string
@@ -177,8 +191,13 @@ const pending = ref(false)
 const error = ref('')
 const batch = ref<ImportBatch | null>(null)
 const lastForm = ref<FormData | null>(null)
+const itemPageNumber = ref(1)
+const itemPageSize = ref(DEFAULT_PAGE_SIZE)
 const requestFetch = useRequestFetch()
 const toast = useToast()
+const itemPage = computed(() =>
+  slicePage(batch.value?.items ?? [], itemPageNumber.value, itemPageSize.value),
+)
 
 onBeforeRouteLeave(() => {
   clearNuxtState('importacoes-idempotency-key')
@@ -189,7 +208,7 @@ const { data: recordingList } = await useAsyncData(
   async () => {
     try {
       const listed = await requestFetch<{ data: Recording[] }>(
-        '/api/v1/recordings',
+        `/api/v1/recordings?limit=${LOOKUP_LIMIT}`,
       )
       return listed.data
     } catch {
@@ -202,6 +221,11 @@ const recordings = computed(() => recordingList.value ?? [])
 function newKey() {
   idempotencyKey.value = crypto.randomUUID()
   lastForm.value = null
+}
+
+function onItemPageSize(next: number) {
+  itemPageSize.value = next
+  itemPageNumber.value = 1
 }
 
 function buildForm() {
@@ -245,6 +269,7 @@ async function send(form: FormData, key: string) {
       headers: { 'idempotency-key': key },
     })
     batch.value = accepted
+    itemPageNumber.value = 1
     toast.push('ok', 'Lote aceite.')
     for (
       let attempt = 0;

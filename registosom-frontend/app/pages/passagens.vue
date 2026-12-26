@@ -83,6 +83,14 @@
 </template>
 
 <script setup lang="ts">
+import {
+  DEFAULT_PAGE_SIZE,
+  LOOKUP_LIMIT,
+  queryPage,
+  queryPageSize,
+  queryText,
+} from '~/composables/pagination'
+
 type Source = { id: string; name: string }
 type Airplay = {
   id: string
@@ -102,9 +110,6 @@ type AirplayPage = {
   total: number
   pageCount: number
 }
-
-const PAGE_SIZES = [10, 25, 50]
-const DEFAULT_PAGE_SIZE = 10
 
 const route = useRoute()
 const router = useRouter()
@@ -131,20 +136,6 @@ const countLabel = computed(() => {
   if (total.value === 1) return '1 passagem'
   return `${total.value} passagens`
 })
-
-function queryText(value: unknown) {
-  return typeof value === 'string' ? value : ''
-}
-
-function queryPage(value: unknown) {
-  const parsed = Number(queryText(value) || 1)
-  return Number.isFinite(parsed) && parsed >= 1 ? Math.floor(parsed) : 1
-}
-
-function queryPageSize(value: unknown) {
-  const parsed = Number(queryText(value) || DEFAULT_PAGE_SIZE)
-  return PAGE_SIZES.includes(parsed) ? parsed : DEFAULT_PAGE_SIZE
-}
 
 async function syncQuery() {
   const query: Record<string, string> = {}
@@ -212,7 +203,7 @@ async function onPageSize(next: number) {
 onMounted(async () => {
   try {
     const payload = await requestFetch<{ data: Source[] }>(
-      '/api/v1/monitor-sources',
+      `/api/v1/monitor-sources?limit=${LOOKUP_LIMIT}`,
     )
     sources.value = payload.data
   } catch {

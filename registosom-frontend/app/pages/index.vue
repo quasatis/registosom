@@ -23,7 +23,7 @@
     </div>
     <template v-else>
       <dl class="metric-grid panel">
-        <MetricTile label="Gravações" :value="recordings.length" />
+        <MetricTile label="Gravações" :value="recordingTotal" />
         <MetricTile
           label="Autorizadas"
           :value="authorizedCount"
@@ -158,6 +158,8 @@
 </template>
 
 <script setup lang="ts">
+import { LOOKUP_LIMIT } from '~/composables/pagination'
+
 type Fingerprint = { state: string; errorCode: string | null }
 type Recording = {
   documentId: string
@@ -189,22 +191,12 @@ const error = ref('')
 const recordings = ref<Recording[]>([])
 const sources = ref<Source[]>([])
 const airplays = ref<Airplay[]>([])
+const recordingTotal = ref(0)
+const authorizedCount = ref(0)
+const missingCount = ref(0)
+const runningCount = ref(0)
 const todayPlays = ref(0)
 const todayCoverage = ref<number | null>(null)
-
-const authorizedCount = computed(
-  () =>
-    recordings.value.filter((item) => item.authorizationStatus === 'authorized')
-      .length,
-)
-const missingCount = computed(
-  () =>
-    recordings.value.filter((item) => item.authorizationStatus === 'missing')
-      .length,
-)
-const runningCount = computed(
-  () => sources.value.filter((item) => item.status === 'running').length,
-)
 const attention = computed(() => {
   const items: Array<{
     id: string
@@ -249,8 +241,15 @@ async function load() {
     })
     const [recordingPayload, sourcePayload, airplayPayload, reportPayload] =
       await Promise.all([
-        requestFetch<{ data: Recording[] }>('/api/v1/recordings?limit=100'),
-        requestFetch<{ data: Source[] }>('/api/v1/monitor-sources'),
+        requestFetch<{
+          data: Recording[]
+          total: number
+          counts: { authorized: number; missing: number }
+        }>(`/api/v1/recordings?limit=${LOOKUP_LIMIT}`),
+        requestFetch<{
+          data: Source[]
+          counts: { running: number }
+        }>(`/api/v1/monitor-sources?limit=${LOOKUP_LIMIT}`),
         requestFetch<{ data: Airplay[]; total: number }>(
           `/api/v1/airplays?${airplayQuery}`,
         ),
@@ -260,7 +259,11 @@ async function load() {
         }>(`/api/v1/usage-reports?${reportQuery}`),
       ])
     recordings.value = recordingPayload.data
+    recordingTotal.value = recordingPayload.total
+    authorizedCount.value = recordingPayload.counts.authorized
+    missingCount.value = recordingPayload.counts.missing
     sources.value = sourcePayload.data
+    runningCount.value = sourcePayload.counts.running
     airplays.value = airplayPayload.data
     todayPlays.value = reportPayload.plays.count
     todayCoverage.value = reportPayload.coverage.ratio

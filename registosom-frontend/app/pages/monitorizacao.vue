@@ -21,7 +21,7 @@
       Microfone activo. As janelas seguem enquanto esta página estiver aberta.
     </p>
     <div class="panel table-wrap">
-      <template v-if="pending">
+      <template v-if="pending && !sources.length">
         <p class="load-status">
           <BusySpinner />
           A carregar…
@@ -96,6 +96,16 @@
           </tr>
         </tbody>
       </table>
+      <TablePagination
+        v-if="!loadError"
+        :page="page"
+        :page-size="pageSize"
+        :total="total"
+        :disabled="pending"
+        item-label="fontes"
+        @update:page="onPage"
+        @update:page-size="onPageSize"
+      />
     </div>
     <SideDrawer
       :open="drawerOpen"
@@ -140,6 +150,12 @@
 </template>
 
 <script setup lang="ts">
+import {
+  DEFAULT_PAGE_SIZE,
+  queryPage,
+  queryPageSize,
+} from '~/composables/pagination'
+
 type LastWindow = {
   startedAt: string
   decision: string | null
@@ -154,6 +170,8 @@ type Source = {
   lastWindow: LastWindow | null
 }
 
+const route = useRoute()
+const router = useRouter()
 const user = useSessionUser()
 const canWrite = computed(() => user.value?.role !== 'auditor')
 const toast = useToast()
@@ -164,6 +182,10 @@ const formError = ref('')
 const saving = ref(false)
 const drawerOpen = ref(false)
 const sources = ref<Source[]>([])
+const page = ref(queryPage(route.query.page))
+const pageSize = ref(queryPageSize(route.query.limit))
+const total = ref(0)
+const runningBrowserSource = ref<Source | null>(null)
 const micActive = ref(false)
 const form = reactive({
   name: '',
@@ -175,26 +197,56 @@ let pollTimer: ReturnType<typeof setInterval> | null = null
 let micStop: (() => void) | null = null
 let micSourceId: string | null = null
 
-async function loadSources() {
+async function syncQuery() {
+  const query: Record<string, string> = {}
+  if (page.value > 1) query.page = String(page.value)
+  if (pageSize.value !== DEFAULT_PAGE_SIZE) query.limit = String(pageSize.value)
+  await router.replace({ query })
+}
+
+async function loadSources(quiet = false) {
+  if (!quiet) pending.value = true
   try {
-    const payload = await requestFetch<{ data: Source[] }>(
-      '/api/v1/monitor-sources',
-    )
+    const params = new URLSearchParams({
+      page: String(page.value),
+      limit: String(pageSize.value),
+    })
+    const payload = await requestFetch<{
+      data: Source[]
+      page: number
+      limit: number
+      total: number
+      runningBrowserSource: Source | null
+    }>(`/api/v1/monitor-sources?${params}`)
     sources.value = payload.data
+    page.value = payload.page
+    pageSize.value = payload.limit
+    total.value = payload.total
+    runningBrowserSource.value = payload.runningBrowserSource
     loadError.value = ''
-    if (
-      micSourceId &&
-      !sources.value.some(
-        (source) => source.id === micSourceId && source.status === 'running',
+    if (micSourceId) {
+      const current = await requestFetch<Source>(
+        `/api/v1/monitor-sources/${micSourceId}`,
       )
-    ) {
-      stopMicrophone()
+      if (current.status !== 'running') stopMicrophone()
     }
+    if (!quiet) await syncQuery()
   } catch (cause) {
     loadError.value = errorMessage(cause)
   } finally {
-    pending.value = false
+    if (!quiet) pending.value = false
   }
+}
+
+async function onPage(next: number) {
+  page.value = next
+  await loadSources()
+}
+
+async function onPageSize(next: number) {
+  pageSize.value = next
+  page.value = 1
+  await loadSources()
 }
 
 async function createSource() {
@@ -213,6 +265,7 @@ async function createSource() {
     form.locator = ''
     drawerOpen.value = false
     toast.push('ok', 'Fonte criada.')
+    page.value = 1
     await loadSources()
   } catch (cause) {
     formError.value = errorMessage(cause)
@@ -393,11 +446,9 @@ function writeString(view: DataView, offset: number, value: string) {
 onMounted(async () => {
   await loadSources()
   pollTimer = setInterval(() => {
-    void loadSources()
+    void loadSources(true)
   }, 2000)
-  const runningMic = sources.value.find(
-    (source) => source.kind === 'browser' && source.status === 'running',
-  )
+  const runningMic = runningBrowserSource.value
   if (runningMic && canWrite.value) {
     try {
       await startMicrophone(runningMic.id)

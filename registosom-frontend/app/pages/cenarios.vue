@@ -4,9 +4,21 @@
       eyebrow="Laboratório"
       title="Limiares de laboratório"
       description="Os números são provisórios e não são metas aprovadas. A pontuação interna não é uma probabilidade."
-    />
+    >
+      <template #actions>
+        <span v-if="!listPending && !listError">{{ countLabel }}</span>
+      </template>
+    </PageHeader>
     <p v-if="!canWrite" class="note">Consulta apenas</p>
-    <div v-if="!scenarios.length" class="panel">
+    <div v-if="listPending && !scenarios.length" class="panel">
+      <p class="load-status">
+        <BusySpinner />
+        A carregar…
+      </p>
+      <SkeletonBlock />
+    </div>
+    <p v-else-if="listError" class="state-line error">{{ listError }}</p>
+    <div v-else-if="!scenarios.length" class="panel">
       <EmptyState
         title="Nenhum cenário"
         description="Ainda não há versões de limiares nesta organização."
@@ -43,6 +55,16 @@
         </p>
       </article>
     </div>
+    <TablePagination
+      v-if="!listError"
+      :page="page"
+      :page-size="pageSize"
+      :total="total"
+      :disabled="listPending"
+      item-label="versões"
+      @update:page="onPage"
+      @update:page-size="onPageSize"
+    />
     <form v-if="canWrite" class="panel" @submit.prevent="save">
       <h2>Nova versão</h2>
       <div class="grid-2">
@@ -93,6 +115,12 @@
 </template>
 
 <script setup lang="ts">
+import {
+  DEFAULT_PAGE_SIZE,
+  queryPage,
+  queryPageSize,
+} from '~/composables/pagination'
+
 type Scenario = {
   id: string
   name: string
@@ -107,11 +135,23 @@ type Scenario = {
     minAlignmentConcentration: number
   }
 }
+type ScenarioPage = {
+  data: Scenario[]
+  active: Scenario | null
+  page: number
+  limit: number
+  total: number
+  pageCount: number
+}
 
+const route = useRoute()
+const router = useRouter()
 const user = useSessionUser()
 const canWrite = computed(() => user.value?.role !== 'auditor')
 const error = ref('')
 const pending = ref(false)
+const listPending = ref(true)
+const listError = ref('')
 const reason = ref('')
 const form = reactive({
   minPeaks: 6,
@@ -122,14 +162,62 @@ const form = reactive({
 
 const requestFetch = useRequestFetch()
 const toast = useToast()
-const { data, refresh } = await useAsyncData('cenarios', () =>
-  requestFetch<{ data: Scenario[] }>('/api/v1/scenarios'),
-)
-const scenarios = computed(() => data.value?.data ?? [])
-const active = computed(() =>
-  scenarios.value.find((scenario) => scenario.active),
-)
-if (active.value) Object.assign(form, active.value.thresholds)
+const page = ref(queryPage(route.query.page))
+const pageSize = ref(queryPageSize(route.query.limit))
+const scenarios = ref<Scenario[]>([])
+const active = ref<Scenario | null>(null)
+const total = ref(0)
+const formReady = ref(false)
+
+const countLabel = computed(() => {
+  return total.value === 1 ? '1 versão' : `${total.value} versões`
+})
+
+async function syncQuery() {
+  const query: Record<string, string> = {}
+  if (page.value > 1) query.page = String(page.value)
+  if (pageSize.value !== DEFAULT_PAGE_SIZE) query.limit = String(pageSize.value)
+  await router.replace({ query })
+}
+
+async function load(resetForm = false) {
+  listPending.value = true
+  listError.value = ''
+  try {
+    const params = new URLSearchParams({
+      page: String(page.value),
+      limit: String(pageSize.value),
+    })
+    const payload = await requestFetch<ScenarioPage>(
+      `/api/v1/scenarios?${params}`,
+    )
+    scenarios.value = payload.data
+    active.value = payload.active
+    page.value = payload.page
+    pageSize.value = payload.limit
+    total.value = payload.total
+    if (active.value && (resetForm || !formReady.value)) {
+      Object.assign(form, active.value.thresholds)
+      formReady.value = true
+    }
+    await syncQuery()
+  } catch (cause) {
+    listError.value = errorMessage(cause)
+  } finally {
+    listPending.value = false
+  }
+}
+
+async function onPage(next: number) {
+  page.value = next
+  await load()
+}
+
+async function onPageSize(next: number) {
+  pageSize.value = next
+  page.value = 1
+  await load()
+}
 
 async function save() {
   if (!active.value) return
@@ -140,7 +228,8 @@ async function save() {
       method: 'PUT',
       body: { reason: reason.value, thresholds: { ...form } },
     })
-    await refresh()
+    page.value = 1
+    await load(true)
     reason.value = ''
     toast.push('ok', 'Nova versão guardada.')
   } catch (cause) {
@@ -150,4 +239,8 @@ async function save() {
     pending.value = false
   }
 }
+
+onMounted(() => {
+  void load()
+})
 </script>

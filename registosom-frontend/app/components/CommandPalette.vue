@@ -86,20 +86,38 @@ const results = computed(() => {
     icon: 'recordings',
     to: `/gravacoes?q=${encodeURIComponent(recording.title)}`,
   }))
-  const all = [...pages, ...tracks]
-  if (!needle) return all.slice(0, 12)
-  return all
-    .filter(
-      (item) =>
-        item.label.toLowerCase().includes(needle) ||
-        item.hint.toLowerCase().includes(needle),
-    )
-    .slice(0, 12)
+  const pageMatches = needle
+    ? pages.filter(
+        (item) =>
+          item.label.toLowerCase().includes(needle) ||
+          item.hint.toLowerCase().includes(needle),
+      )
+    : pages
+  return [...pageMatches, ...tracks].slice(0, 12)
 })
 
 watch(results, () => {
   active.value = 0
 })
+
+let searchTimer: ReturnType<typeof setTimeout> | null = null
+let searchSeq = 0
+
+async function loadRecordings(needle: string) {
+  const seq = ++searchSeq
+  try {
+    const params = new URLSearchParams({ limit: '12' })
+    if (needle) params.set('q', needle)
+    const payload = await $fetch<{
+      data: Array<{ documentId: string; title: string; artist: string }>
+    }>(`/api/v1/recordings?${params}`)
+    if (seq !== searchSeq) return
+    recordings.value = payload.data
+  } catch {
+    if (seq !== searchSeq) return
+    recordings.value = []
+  }
+}
 
 watch(open, async (value) => {
   if (!value) return
@@ -107,14 +125,15 @@ watch(open, async (value) => {
   active.value = 0
   await nextTick()
   input.value?.focus()
-  try {
-    const payload = await $fetch<{
-      data: Array<{ documentId: string; title: string; artist: string }>
-    }>('/api/v1/recordings?limit=100')
-    recordings.value = payload.data
-  } catch {
-    recordings.value = []
-  }
+  await loadRecordings('')
+})
+
+watch(query, (value) => {
+  if (!open.value) return
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    void loadRecordings(value.trim())
+  }, 200)
 })
 
 function close() {
@@ -160,5 +179,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onGlobalKey)
+  if (searchTimer) clearTimeout(searchTimer)
+  searchSeq += 1
 })
 </script>

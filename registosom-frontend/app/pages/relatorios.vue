@@ -235,6 +235,14 @@
 </template>
 
 <script setup lang="ts">
+import {
+  DEFAULT_PAGE_SIZE,
+  LOOKUP_LIMIT,
+  queryPage,
+  queryPageSize,
+  queryText,
+} from '~/composables/pagination'
+
 type Source = { id: string; name: string }
 type Recording = { documentId: string; title: string; artist: string }
 type Airplay = {
@@ -286,9 +294,6 @@ type UsageReport = {
   }
 }
 
-const PAGE_SIZES = [10, 25, 50]
-const DEFAULT_PAGE_SIZE = 10
-
 const route = useRoute()
 const router = useRouter()
 const requestFetch = useRequestFetch()
@@ -323,20 +328,6 @@ const unknownCountLabel = computed(() => {
   const count = report.value?.unknowns.total ?? 0
   return count === 1 ? '1 janela' : `${count} janelas`
 })
-
-function queryText(value: unknown) {
-  return typeof value === 'string' ? value : ''
-}
-
-function queryPage(value: unknown) {
-  const parsed = Number(queryText(value) || 1)
-  return Number.isFinite(parsed) && parsed >= 1 ? Math.floor(parsed) : 1
-}
-
-function queryPageSize(value: unknown) {
-  const parsed = Number(queryText(value) || DEFAULT_PAGE_SIZE)
-  return PAGE_SIZES.includes(parsed) ? parsed : DEFAULT_PAGE_SIZE
-}
 
 async function syncQuery() {
   const query: Record<string, string> = {}
@@ -471,8 +462,12 @@ async function onUnknownPageSize(next: number) {
 onMounted(async () => {
   try {
     const [sourcePayload, recordingPayload] = await Promise.all([
-      requestFetch<{ data: Source[] }>('/api/v1/monitor-sources'),
-      requestFetch<{ data: Recording[] }>('/api/v1/recordings?limit=100'),
+      requestFetch<{ data: Source[] }>(
+        `/api/v1/monitor-sources?limit=${LOOKUP_LIMIT}`,
+      ),
+      requestFetch<{ data: Recording[] }>(
+        `/api/v1/recordings?limit=${LOOKUP_LIMIT}`,
+      ),
     ])
     sources.value = sourcePayload.data
     recordings.value = recordingPayload.data

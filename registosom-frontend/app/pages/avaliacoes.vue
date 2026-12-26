@@ -105,7 +105,7 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-for="item in run.items" :key="item.itemKey">
+            <tr v-for="item in itemPage.data" :key="item.itemKey">
               <td>{{ item.itemKey }}</td>
               <td>{{ item.label }}</td>
               <td><StatusBadge :value="item.decision" /></td>
@@ -114,12 +114,82 @@
             </tr>
           </tbody>
         </table>
+        <TablePagination
+          :page="itemPage.page"
+          :page-size="itemPageSize"
+          :total="itemPage.total"
+          item-label="itens"
+          @update:page="itemPageNumber = $event"
+          @update:page-size="onItemPageSize"
+        />
       </section>
     </template>
+    <section class="panel table-wrap">
+      <div class="section-head">
+        <h2>Avaliações anteriores</h2>
+        <span v-if="!historyPending && !historyError">{{ historyLabel }}</span>
+      </div>
+      <template v-if="historyPending && !history.length">
+        <p class="load-status">
+          <BusySpinner />
+          A carregar…
+        </p>
+        <SkeletonBlock />
+      </template>
+      <p v-else-if="historyError" class="state-line error">{{ historyError }}</p>
+      <EmptyState
+        v-else-if="!history.length"
+        title="Nenhuma avaliação"
+        description="As corridas desta organização aparecem aqui."
+        icon="evaluations"
+      />
+      <table v-else>
+        <thead>
+          <tr>
+            <th>Quando</th>
+            <th>Estado</th>
+            <th>Cenário</th>
+            <th>Precisão</th>
+            <th>Recuperação</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="item in history"
+            :key="item.id"
+            class="clickable"
+            @click="openRun(item.id)"
+          >
+            <td class="mono">{{ formatLuanda(item.createdAt) }}</td>
+            <td><StatusBadge :value="item.status" /></td>
+            <td>versão {{ item.scenarioVersion }}</td>
+            <td>{{ percentLabel(item.metrics?.synthetic?.precision) }}</td>
+            <td>{{ percentLabel(item.metrics?.synthetic?.recall) }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <TablePagination
+        v-if="!historyError"
+        :page="historyPage"
+        :page-size="historyPageSize"
+        :total="historyTotal"
+        :disabled="historyPending"
+        item-label="avaliações"
+        @update:page="onHistoryPage"
+        @update:page-size="onHistoryPageSize"
+      />
+    </section>
   </main>
 </template>
 
 <script setup lang="ts">
+import {
+  DEFAULT_PAGE_SIZE,
+  queryPage,
+  queryPageSize,
+  slicePage,
+} from '~/composables/pagination'
+
 type Metrics = {
   precision: number | null
   recall: number | null
@@ -148,13 +218,106 @@ type Run = {
     actualRecordingId: string | null
   }>
 }
+type HistoryItem = {
+  id: string
+  status: string
+  scenarioVersion: number
+  createdAt: string
+  metrics: {
+    synthetic?: { precision: number | null; recall: number | null }
+  } | null
+}
+type HistoryPage = {
+  data: HistoryItem[]
+  page: number
+  limit: number
+  total: number
+}
 
+const route = useRoute()
+const router = useRouter()
 const user = useSessionUser()
 const toast = useToast()
+const requestFetch = useRequestFetch()
 const canWrite = computed(() => user.value?.role !== 'auditor')
 const pending = ref(false)
 const error = ref('')
 const run = ref<Run | null>(null)
+const itemPageNumber = ref(1)
+const itemPageSize = ref(DEFAULT_PAGE_SIZE)
+const history = ref<HistoryItem[]>([])
+const historyPage = ref(queryPage(route.query.page))
+const historyPageSize = ref(queryPageSize(route.query.limit))
+const historyTotal = ref(0)
+const historyPending = ref(true)
+const historyError = ref('')
+
+const itemPage = computed(() =>
+  slicePage(run.value?.items ?? [], itemPageNumber.value, itemPageSize.value),
+)
+const historyLabel = computed(() => {
+  return historyTotal.value === 1
+    ? '1 avaliação'
+    : `${historyTotal.value} avaliações`
+})
+
+async function syncQuery() {
+  const query: Record<string, string> = {}
+  if (historyPage.value > 1) query.page = String(historyPage.value)
+  if (historyPageSize.value !== DEFAULT_PAGE_SIZE) {
+    query.limit = String(historyPageSize.value)
+  }
+  await router.replace({ query })
+}
+
+async function loadHistory() {
+  historyPending.value = true
+  historyError.value = ''
+  try {
+    const params = new URLSearchParams({
+      page: String(historyPage.value),
+      limit: String(historyPageSize.value),
+    })
+    const payload = await requestFetch<HistoryPage>(
+      `/api/v1/evaluations?${params}`,
+    )
+    history.value = payload.data
+    historyPage.value = payload.page
+    historyPageSize.value = payload.limit
+    historyTotal.value = payload.total
+    await syncQuery()
+  } catch (cause) {
+    historyError.value = errorMessage(cause)
+  } finally {
+    historyPending.value = false
+  }
+}
+
+async function openRun(id: string) {
+  error.value = ''
+  try {
+    run.value = await $fetch<Run>(`/api/v1/evaluations/${id}`)
+    itemPageNumber.value = 1
+  } catch (cause) {
+    error.value = errorMessage(cause)
+  }
+}
+
+function onItemPageSize(next: number) {
+  itemPageSize.value = next
+  itemPageNumber.value = 1
+}
+
+async function onHistoryPage(next: number) {
+  historyPage.value = next
+  await loadHistory()
+}
+
+async function onHistoryPageSize(next: number) {
+  historyPageSize.value = next
+  historyPage.value = 1
+  await loadHistory()
+}
 
 async function start() {
   pending.value = true
@@ -166,6 +329,7 @@ async function start() {
       headers: { 'idempotency-key': crypto.randomUUID() },
     })
     run.value = accepted
+    itemPageNumber.value = 1
     toast.push('ok', 'Avaliação em execução.')
     for (
       let attempt = 0;
@@ -183,6 +347,8 @@ async function start() {
     } else if (run.value?.status === 'failed') {
       toast.push('error', 'Avaliação falhada.')
     }
+    historyPage.value = 1
+    await loadHistory()
   } catch (cause) {
     error.value = errorMessage(cause)
     toast.push('error', error.value)
@@ -190,4 +356,8 @@ async function start() {
     pending.value = false
   }
 }
+
+onMounted(() => {
+  void loadHistory()
+})
 </script>

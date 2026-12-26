@@ -50,7 +50,18 @@
       "delete": { "summary": "Terminar sessão", "responses": { "204": { "description": "Sessão terminada" } } }
     },
     "/api/v1/recordings": {
-      "get": { "summary": "Listar gravações da organização", "security": [{ "bearer": [] }], "responses": { "200": { "description": "Página de gravações" } } },
+      "get": {
+        "summary": "Listar gravações da organização",
+        "security": [{ "bearer": [] }],
+        "parameters": [
+          { "name": "page", "in": "query", "schema": { "type": "integer" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer" } },
+          { "name": "q", "in": "query", "schema": { "type": "string" } },
+          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["authorized", "missing", "suspended"] } },
+          { "name": "cursor", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Página de gravações" } }
+      },
       "post": { "summary": "Registar gravação", "security": [{ "bearer": [] }], "responses": { "201": { "description": "Gravação criada" } } }
     },
     "/api/v1/recordings/{id}/authorization": {
@@ -71,14 +82,30 @@
       "post": { "summary": "Reconhecer um segmento", "security": [{ "bearer": [] }], "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }], "responses": { "201": { "description": "Decisão registada" }, "409": { "description": "Sem índice activo ou conflito de idempotência" } } }
     },
     "/api/v1/scenarios": {
-      "get": { "summary": "Listar versões do cenário", "security": [{ "bearer": [] }], "responses": { "200": { "description": "Cenários" } } }
+      "get": {
+        "summary": "Listar versões do cenário",
+        "security": [{ "bearer": [] }],
+        "parameters": [
+          { "name": "page", "in": "query", "schema": { "type": "integer" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer" } }
+        ],
+        "responses": { "200": { "description": "Página de cenários" } }
+      }
     },
     "/api/v1/scenarios/{id}": {
       "put": { "summary": "Criar nova versão de limiares sem reescrever a anterior", "security": [{ "bearer": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Nova versão" } } }
     },
     "/api/v1/evaluations": {
       "post": { "summary": "Iniciar avaliação", "security": [{ "bearer": [] }], "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }], "responses": { "202": { "description": "Avaliação aceite" } } },
-      "get": { "summary": "Listar avaliações", "security": [{ "bearer": [] }], "responses": { "200": { "description": "Avaliações" } } }
+      "get": {
+        "summary": "Listar avaliações",
+        "security": [{ "bearer": [] }],
+        "parameters": [
+          { "name": "page", "in": "query", "schema": { "type": "integer" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer" } }
+        ],
+        "responses": { "200": { "description": "Página de avaliações" } }
+      }
     },
     "/api/v1/evaluations/{id}": {
       "get": { "summary": "Consultar avaliação", "security": [{ "bearer": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Avaliação" } } }
@@ -87,7 +114,15 @@
       "post": { "summary": "Repor um índice compatível como activo", "security": [{ "bearer": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Índice activo" }, "409": { "description": "Índice incompatível" } } }
     },
     "/api/v1/monitor-sources": {
-      "get": { "summary": "Listar fontes de monitorização da organização", "security": [{ "bearer": [] }], "responses": { "200": { "description": "Fontes" } } },
+      "get": {
+        "summary": "Listar fontes de monitorização da organização",
+        "security": [{ "bearer": [] }],
+        "parameters": [
+          { "name": "page", "in": "query", "schema": { "type": "integer" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer" } }
+        ],
+        "responses": { "200": { "description": "Página de fontes" } }
+      },
       "post": { "summary": "Criar fonte de monitorização", "security": [{ "bearer": [] }], "responses": { "201": { "description": "Fonte criada" } } }
     },
     "/api/v1/monitor-sources/{id}": {

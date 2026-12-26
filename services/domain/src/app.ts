@@ -186,16 +186,45 @@ export async function buildApp() {
 
   app.get("/api/v1/recordings", async (request) => {
     const user = await authenticate(request);
-    const limit = pageLimit(request);
-    const cursor = typeof (request.query as { cursor?: string }).cursor === "string" ? (request.query as { cursor: string }).cursor : "";
-    const recordings = (await listRecordings()).filter((item) => item.organisationDocumentId === user.organisationDocumentId);
-    recordings.sort((left, right) => left.documentId.localeCompare(right.documentId));
-    const start = cursor ? recordings.findIndex((item) => item.documentId === cursor) + 1 : 0;
-    const page = recordings.slice(Math.max(start, 0), Math.max(start, 0) + limit);
+    const queryParams = request.query as { cursor?: string; q?: string; status?: string };
+    const organisationRecordings = (await listRecordings()).filter((item) => item.organisationDocumentId === user.organisationDocumentId);
+    organisationRecordings.sort((left, right) => left.documentId.localeCompare(right.documentId));
+    const counts = {
+      total: organisationRecordings.length,
+      authorized: organisationRecordings.filter((item) => item.authorizationStatus === "authorized").length,
+      missing: organisationRecordings.filter((item) => item.authorizationStatus === "missing").length,
+      suspended: organisationRecordings.filter((item) => item.authorizationStatus === "suspended").length,
+    };
+    const needle = typeof queryParams.q === "string" ? queryParams.q.trim().toLowerCase() : "";
+    const status = queryParams.status === "authorized" || queryParams.status === "missing" || queryParams.status === "suspended" ? queryParams.status : "";
+    const recordings = organisationRecordings.filter((item) => {
+      const matchesStatus = !status || item.authorizationStatus === status;
+      const matchesQuery = !needle || item.title.toLowerCase().includes(needle) || item.artist.toLowerCase().includes(needle);
+      return matchesStatus && matchesQuery;
+    });
     const fingerprints = await latestFingerprints(user.organisationId);
+    const withFingerprint = (recording: (typeof recordings)[number]) => ({
+      ...recording,
+      fingerprint: fingerprints.get(recording.documentId) ?? null,
+    });
+    const cursor = typeof queryParams.cursor === "string" ? queryParams.cursor : "";
+    if (cursor) {
+      const limit = pageLimit(request);
+      const start = recordings.findIndex((item) => item.documentId === cursor) + 1;
+      const slice = recordings.slice(Math.max(start, 0), Math.max(start, 0) + limit);
+      return {
+        data: slice.map(withFingerprint),
+        nextCursor: start + limit < recordings.length ? slice[slice.length - 1]?.documentId ?? null : null,
+        total: recordings.length,
+        counts,
+      };
+    }
+    const paged = paginateItems(recordings, request);
     return {
-      data: page.map((recording) => ({ ...recording, fingerprint: fingerprints.get(recording.documentId) ?? null })),
-      nextCursor: start + limit < recordings.length ? page[page.length - 1]?.documentId ?? null : null,
+      ...paged,
+      data: paged.data.map(withFingerprint),
+      nextCursor: paged.page < paged.pageCount ? paged.data[paged.data.length - 1]?.documentId ?? null : null,
+      counts,
     };
   });
 
@@ -389,12 +418,35 @@ export async function buildApp() {
 
   app.get("/api/v1/scenarios", async (request) => {
     const user = await authenticate(request);
-    const rows = await query<SqlRow>(
-      `SELECT id, name, version, thresholds_json, provisional, active, created_at
-       FROM recognition_scenario WHERE organisation_id = ? ORDER BY version DESC`,
+    const limit = pageLimit(request);
+    const requestedPage = pageNumber(request);
+    const totals = await query<SqlRow>(
+      "SELECT COUNT(*) AS total FROM recognition_scenario WHERE organisation_id = ?",
       [user.organisationId],
     );
-    return { data: rows.map(scenarioPayload) };
+    const total = Number(totals[0]?.total ?? 0);
+    const pageCount = total === 0 ? 0 : Math.ceil(total / limit);
+    const page = pageCount === 0 ? 1 : Math.min(requestedPage, pageCount);
+    const offset = (page - 1) * limit;
+    const rows = await query<SqlRow>(
+      `SELECT id, name, version, thresholds_json, provisional, active, created_at
+       FROM recognition_scenario WHERE organisation_id = ? ORDER BY version DESC
+       LIMIT ? OFFSET ?`,
+      [user.organisationId, limit, offset],
+    );
+    const activeRows = await query<SqlRow>(
+      `SELECT id, name, version, thresholds_json, provisional, active, created_at
+       FROM recognition_scenario WHERE organisation_id = ? AND active = 1 LIMIT 1`,
+      [user.organisationId],
+    );
+    return {
+      data: rows.map(scenarioPayload),
+      active: activeRows[0] ? scenarioPayload(activeRows[0]) : null,
+      page,
+      limit,
+      total,
+      pageCount,
+    };
   });
 
   app.put("/api/v1/scenarios/:id", async (request, reply) => {
@@ -486,24 +538,72 @@ export async function buildApp() {
 
   app.get("/api/v1/evaluations", async (request) => {
     const user = await authenticate(request);
-    const rows = await query<SqlRow>(
-      "SELECT id FROM evaluation_run WHERE organisation_id = ? ORDER BY created_at DESC LIMIT 50",
+    const limit = pageLimit(request);
+    const requestedPage = pageNumber(request);
+    const totals = await query<SqlRow>(
+      "SELECT COUNT(*) AS total FROM evaluation_run WHERE organisation_id = ?",
       [user.organisationId],
     );
-    const data = [];
-    for (const row of rows) data.push(await evaluationPayload(String(row.id)));
-    return { data };
+    const total = Number(totals[0]?.total ?? 0);
+    const pageCount = total === 0 ? 0 : Math.ceil(total / limit);
+    const page = pageCount === 0 ? 1 : Math.min(requestedPage, pageCount);
+    const offset = (page - 1) * limit;
+    const rows = await query<SqlRow>(
+      `SELECT id, status, scenario_version, metrics_json, error_message, created_at
+       FROM evaluation_run WHERE organisation_id = ? ORDER BY created_at DESC
+       LIMIT ? OFFSET ?`,
+      [user.organisationId, limit, offset],
+    );
+    return {
+      data: rows.map((row) => ({
+        id: row.id,
+        status: row.status,
+        scenarioVersion: Number(row.scenario_version),
+        metrics: parseJson(row.metrics_json),
+        errorMessage: row.error_message,
+        createdAt: row.created_at,
+      })),
+      page,
+      limit,
+      total,
+      pageCount,
+    };
   });
 
   app.get("/api/v1/monitor-sources", async (request) => {
     const user = await authenticate(request);
-    const rows = await query<SqlRow>(
-      "SELECT * FROM monitor_source WHERE organisation_id = ? ORDER BY created_at DESC",
+    const limit = pageLimit(request);
+    const requestedPage = pageNumber(request);
+    const totals = await query<SqlRow>(
+      `SELECT COUNT(*) AS total,
+              COALESCE(SUM(status = 'running'), 0) AS running
+       FROM monitor_source WHERE organisation_id = ?`,
       [user.organisationId],
+    );
+    const total = Number(totals[0]?.total ?? 0);
+    const running = Number(totals[0]?.running ?? 0);
+    const pageCount = total === 0 ? 0 : Math.ceil(total / limit);
+    const page = pageCount === 0 ? 1 : Math.min(requestedPage, pageCount);
+    const offset = (page - 1) * limit;
+    const rows = await query<SqlRow>(
+      "SELECT * FROM monitor_source WHERE organisation_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?",
+      [user.organisationId, limit, offset],
     );
     const data = [];
     for (const row of rows) data.push(await monitorSourcePayload(row));
-    return { data };
+    const runningBrowser = await query<SqlRow>(
+      "SELECT * FROM monitor_source WHERE organisation_id = ? AND kind = 'browser' AND status = 'running' ORDER BY created_at DESC LIMIT 1",
+      [user.organisationId],
+    );
+    return {
+      data,
+      page,
+      limit,
+      total,
+      pageCount,
+      counts: { total, running },
+      runningBrowserSource: runningBrowser[0] ? await monitorSourcePayload(runningBrowser[0]) : null,
+    };
   });
 
   app.post("/api/v1/monitor-sources", async (request, reply) => {
@@ -838,6 +938,22 @@ function pageNumber(request: FastifyRequest): number {
   const raw = Number((request.query as { page?: string }).page ?? 1);
   if (!Number.isFinite(raw) || raw < 1) return 1;
   return Math.floor(raw);
+}
+
+function paginateItems<T>(items: T[], request: FastifyRequest) {
+  const limit = pageLimit(request);
+  const requestedPage = pageNumber(request);
+  const total = items.length;
+  const pageCount = total === 0 ? 0 : Math.ceil(total / limit);
+  const page = pageCount === 0 ? 1 : Math.min(requestedPage, pageCount);
+  const offset = (page - 1) * limit;
+  return {
+    data: items.slice(offset, offset + limit),
+    page,
+    limit,
+    total,
+    pageCount,
+  };
 }
 
 async function latestFingerprints(organisationId: string) {
