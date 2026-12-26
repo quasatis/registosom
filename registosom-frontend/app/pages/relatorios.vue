@@ -53,40 +53,21 @@
       @close="closeFilters"
     >
       <form id="report-filters" @submit.prevent="applyDrawerFilters">
-        <label
-          >Fonte
-          <select v-model="sourceId">
-            <option value="">Todas</option>
-            <option
-              v-for="source in sources"
-              :key="source.id"
-              :value="source.id"
-            >
-              {{ source.name }}
-            </option>
-          </select>
-        </label>
-        <label
-          >Gravação
-          <select v-model="recordingId">
-            <option value="">Todas</option>
-            <option
-              v-for="recording in recordings"
-              :key="recording.documentId"
-              :value="recording.documentId"
-            >
-              {{ recording.title }} — {{ recording.artist }}
-            </option>
-          </select>
-        </label>
-        <label
-          >Estado
-          <select v-model="status">
-            <option value="">Todos</option>
-            <option value="open">Aberta</option>
-            <option value="closed">Fechada</option>
-          </select>
-        </label>
+        <SearchSelect
+          v-model="sourceId"
+          label="Fonte"
+          :options="sourceOptions"
+        />
+        <SearchSelect
+          v-model="recordingId"
+          label="Gravação"
+          :options="recordingOptions"
+        />
+        <SearchSelect
+          v-model="status"
+          label="Estado"
+          :options="statusOptions"
+        />
       </form>
       <div class="report-export">
         <p class="muted">Exportar o relatório aplicado</p>
@@ -388,6 +369,25 @@ const extraFilterCount = computed(() => {
   return [applied.sourceId, applied.recordingId, applied.status].filter(Boolean)
     .length
 })
+const sourceOptions = computed(() => [
+  { value: '', label: 'Todas' },
+  ...sources.value.map((source) => ({
+    value: source.id,
+    label: source.name,
+  })),
+])
+const recordingOptions = computed(() => [
+  { value: '', label: 'Todas' },
+  ...recordings.value.map((recording) => ({
+    value: recording.documentId,
+    label: `${recording.title} — ${recording.artist}`,
+  })),
+])
+const statusOptions = [
+  { value: '', label: 'Todos' },
+  { value: 'open', label: 'Aberta' },
+  { value: 'closed', label: 'Fechada' },
+]
 const filterChips = computed(() => {
   const chips: Array<{ id: 'sourceId' | 'recordingId' | 'status'; label: string }> =
     []

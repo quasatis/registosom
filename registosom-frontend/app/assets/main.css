@@ -93,7 +93,9 @@ button:hover:not(
     .drawer-backdrop,
     .user-chip,
     .rail-toggle,
-    .nav-link
+    .nav-link,
+    .search-select-trigger,
+    .search-select-option
   ) {
   background: var(--accent-hover);
 }
@@ -1017,6 +1019,116 @@ td .muted {
 
 .report-export .muted {
   margin: 0 0 0.55rem;
+}
+
+.search-select {
+  position: relative;
+  display: grid;
+  gap: 0.28rem;
+  margin-bottom: 0.75rem;
+}
+
+.search-select-label {
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.search-select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.42rem 0.52rem;
+  background: white;
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  font-weight: 400;
+  text-align: left;
+}
+
+.search-select-trigger:hover:not(:disabled) {
+  background: white;
+}
+
+.search-select-trigger span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-select-trigger .app-icon {
+  flex: none;
+  color: var(--muted);
+  transform: rotate(90deg);
+}
+
+.search-select.open .search-select-trigger {
+  border-color: var(--accent);
+}
+
+.search-select-menu {
+  overflow: hidden;
+  background: white;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+}
+
+.search-select-query {
+  position: relative;
+  display: block;
+  margin: 0;
+  padding: 0.45rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.search-select-query input {
+  width: 100%;
+  padding-left: 1.9rem;
+}
+
+.search-select-query .app-icon {
+  position: absolute;
+  left: 0.95rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+}
+
+.search-select-list {
+  max-height: 12rem;
+  margin: 0;
+  padding: 0.25rem;
+  overflow: auto;
+  list-style: none;
+}
+
+.search-select-empty {
+  padding: 0.55rem 0.5rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.search-select-option {
+  display: block;
+  width: 100%;
+  padding: 0.42rem 0.5rem;
+  background: transparent;
+  color: var(--ink);
+  border: 0;
+  border-radius: var(--radius-sm);
+  font-weight: 400;
+  text-align: left;
+}
+
+.search-select-option:hover:not(:disabled),
+.search-select-option.active {
+  background: var(--panel-raised);
+}
+
+.search-select-option.selected {
+  font-weight: 500;
 }
 
 .search-field {
