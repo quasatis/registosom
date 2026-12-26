@@ -34,7 +34,13 @@
         </div>
       </div>
       <div class="table-wrap">
-        <SkeletonBlock v-if="pending" />
+        <template v-if="pending">
+          <p class="load-status">
+            <BusySpinner />
+            A carregar…
+          </p>
+          <SkeletonBlock />
+        </template>
         <p v-else-if="error" class="state-line error">{{ error }}</p>
         <EmptyState
           v-else-if="!filtered.length"
@@ -78,7 +84,7 @@
               <td>
                 <StatusBadge :value="recording.fingerprint?.state" />
                 <div v-if="recording.fingerprint?.errorCode" class="muted">
-                  {{ recording.fingerprint.errorCode }}
+                  {{ errorLabelOf(recording.fingerprint.errorCode) }}
                 </div>
               </td>
               <td class="mono">
@@ -138,7 +144,8 @@
           Cancelar
         </button>
         <button type="submit" form="authorization-form" :disabled="saving">
-          Guardar autorização
+          <BusySpinner v-if="saving" quiet />
+          {{ saving ? 'A guardar…' : 'Guardar autorização' }}
         </button>
       </template>
     </SideDrawer>

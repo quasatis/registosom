@@ -1,5 +1,8 @@
 <template>
-  <span v-if="tone" class="badge" :class="tone">{{ label }}</span>
+  <span v-if="tone" class="badge" :class="[tone, { busy: inFlight }]">
+    <BusySpinner v-if="inFlight" compact quiet label="A processar" />
+    {{ label }}
+  </span>
   <span v-else class="muted">{{ label }}</span>
 </template>
 
@@ -30,6 +33,14 @@ const tones = {
   closed: 'success',
 } as const
 
+const inFlightStates = new Set([
+  'received',
+  'validated',
+  'processing',
+  'pending',
+  'running',
+])
+
 const props = defineProps<{
   value: string | null | undefined
 }>()
@@ -40,4 +51,7 @@ const tone = computed(() =>
     : undefined,
 )
 const label = computed(() => labelOf(props.value))
+const inFlight = computed(() =>
+  Boolean(props.value && inFlightStates.has(props.value)),
+)
 </script>

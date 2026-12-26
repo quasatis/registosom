@@ -20,6 +20,17 @@ export function errorMessage(error: unknown): string {
   return 'Não foi possível concluir o pedido.'
 }
 
+export function httpStatus(error: unknown): number | null {
+  if (!error || typeof error !== 'object') return null
+  if ('statusCode' in error && typeof error.statusCode === 'number') {
+    return error.statusCode
+  }
+  if ('status' in error && typeof error.status === 'number') {
+    return error.status
+  }
+  return null
+}
+
 export function formatLuanda(
   value: string | number | Date | null | undefined,
 ): string {
@@ -65,4 +76,17 @@ export const stateLabels: Record<string, string> = {
 export function labelOf(value: string | null | undefined): string {
   if (!value) return '—'
   return stateLabels[value] ?? value
+}
+
+export const errorLabels: Record<string, string> = {
+  AUTHORIZATION_MISSING: 'A indexação exige autorização',
+  AUTHORIZATION_SUSPENDED: 'A autorização está suspensa',
+  NOT_AUTHORIZED: 'Retirada do índice',
+  UNDECODABLE_AUDIO: 'Áudio ilegível',
+  ORGANISATION_MISMATCH: 'A gravação pertence a outra organização',
+}
+
+export function errorLabelOf(value: string | null | undefined): string {
+  if (!value) return '—'
+  return errorLabels[value] ?? value
 }

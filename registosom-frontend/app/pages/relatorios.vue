@@ -48,31 +48,38 @@
         <button
           class="secondary"
           type="button"
-          :disabled="pending || exporting || !report"
+          :disabled="pending || Boolean(exporting) || !report"
           @click="exportReport('csv')"
         >
-          CSV
+          <BusySpinner v-if="exporting === 'csv'" quiet />
+          {{ exporting === 'csv' ? 'A exportar…' : 'CSV' }}
         </button>
         <button
           class="secondary"
           type="button"
-          :disabled="pending || exporting || !report"
+          :disabled="pending || Boolean(exporting) || !report"
           @click="exportReport('xlsx')"
         >
-          Excel
+          <BusySpinner v-if="exporting === 'xlsx'" quiet />
+          {{ exporting === 'xlsx' ? 'A exportar…' : 'Excel' }}
         </button>
         <button
           class="secondary"
           type="button"
-          :disabled="pending || exporting || !report"
+          :disabled="pending || Boolean(exporting) || !report"
           @click="exportReport('pdf')"
         >
-          PDF
+          <BusySpinner v-if="exporting === 'pdf'" quiet />
+          {{ exporting === 'pdf' ? 'A exportar…' : 'PDF' }}
         </button>
       </template>
     </FilterBar>
     <p v-if="error" class="error">{{ error }}</p>
     <section v-if="pending && !report" class="panel">
+      <p class="load-status">
+        <BusySpinner />
+        A carregar…
+      </p>
       <SkeletonBlock :rows="6" />
     </section>
     <section v-if="report" class="panel">
@@ -128,7 +135,13 @@
         <h2>Passagens identificadas</h2>
         <span v-if="report">{{ playCountLabel }}</span>
       </div>
-      <SkeletonBlock v-if="pending && !report" />
+      <template v-if="pending && !report">
+        <p class="load-status">
+          <BusySpinner />
+          A carregar…
+        </p>
+        <SkeletonBlock />
+      </template>
       <EmptyState
         v-else-if="report && !report.airplays.data.length"
         title="Nenhuma passagem neste período"
@@ -176,7 +189,13 @@
         <h2>Janelas sem identificação</h2>
         <span v-if="report">{{ unknownCountLabel }}</span>
       </div>
-      <SkeletonBlock v-if="pending && !report" />
+      <template v-if="pending && !report">
+        <p class="load-status">
+          <BusySpinner />
+          A carregar…
+        </p>
+        <SkeletonBlock />
+      </template>
       <EmptyState
         v-else-if="report && !report.unknowns.data.length"
         title="Nenhuma janela sem identificação"
@@ -293,7 +312,7 @@ const unknownPage = ref(queryPage(route.query.unknownPage))
 const unknownPageSize = ref(queryPageSize(route.query.unknownLimit))
 const report = ref<UsageReport | null>(null)
 const pending = ref(true)
-const exporting = ref(false)
+const exporting = ref<'csv' | 'xlsx' | 'pdf' | null>(null)
 const error = ref('')
 
 const playCountLabel = computed(() => {
@@ -388,7 +407,7 @@ async function applyFilters() {
 
 async function exportReport(format: 'csv' | 'xlsx' | 'pdf') {
   if (!report.value) return
-  exporting.value = true
+  exporting.value = format
   error.value = ''
   try {
     const bounds = periodBounds(applied.fromDay, applied.toDay)
@@ -423,7 +442,7 @@ async function exportReport(format: 'csv' | 'xlsx' | 'pdf') {
   } catch (cause) {
     error.value = errorMessage(cause)
   } finally {
-    exporting.value = false
+    exporting.value = null
   }
 }
 

@@ -94,6 +94,7 @@
           </button>
         </div>
         <button type="submit" :disabled="pending || !canWrite">
+          <BusySpinner v-if="pending" quiet />
           {{ pending ? 'A enviar…' : 'Enviar' }}
         </button>
       </div>
@@ -103,6 +104,10 @@
         <h2>Estado do lote</h2>
         <StatusBadge :value="batch.status" />
       </div>
+      <p v-if="!batch.completed" class="process-strip" role="status">
+        <BusySpinner quiet label="A processar" />
+        Lote em processamento
+      </p>
       <div class="timeline">
         <div class="timeline-item">
           <div>
@@ -129,7 +134,7 @@
             <tr v-for="item in batch.items" :key="item.itemKey">
               <td>{{ item.filename }}</td>
               <td><StatusBadge :value="item.status" /></td>
-              <td>{{ item.errorMessage || item.errorCode || '—' }}</td>
+              <td>{{ item.errorMessage || errorLabelOf(item.errorCode) }}</td>
               <td class="mono">{{ item.recordingDocumentId || '—' }}</td>
               <td>{{ item.reused ? 'Sim' : 'Não' }}</td>
             </tr>

@@ -40,6 +40,7 @@
         </label>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
         <button type="submit" :disabled="pending">
+          <BusySpinner v-if="pending" quiet />
           {{ pending ? 'A entrar…' : 'Entrar' }}
         </button>
       </form>

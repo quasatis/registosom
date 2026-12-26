@@ -84,7 +84,8 @@
       <p v-if="error" class="error">{{ error }}</p>
       <div class="form-actions">
         <button type="submit" :disabled="pending || !active">
-          Guardar nova versão
+          <BusySpinner v-if="pending" quiet />
+          {{ pending ? 'A guardar…' : 'Guardar nova versão' }}
         </button>
       </div>
     </form>

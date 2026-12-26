@@ -144,6 +144,7 @@
           </div>
         </div>
       </header>
+      <RouteProgress />
       <div id="conteudo" class="canvas">
         <slot />
       </div>

@@ -7,13 +7,21 @@
     />
     <div class="panel toolbar">
       <button type="button" :disabled="pending || !canWrite" @click="start">
+        <BusySpinner v-if="pending" quiet />
         {{ pending ? 'A correr…' : 'Correr avaliação sintética' }}
       </button>
       <StatusBadge v-if="run" :value="run.status" />
     </div>
     <p v-if="!canWrite" class="note">Consulta apenas</p>
     <p v-if="error" class="error">{{ error }}</p>
-    <div v-if="!run" class="panel">
+    <div v-if="pending && !run?.metrics" class="panel">
+      <p class="process-strip" role="status">
+        <BusySpinner quiet label="A processar" />
+        Avaliação em processamento
+      </p>
+      <SkeletonBlock :rows="4" />
+    </div>
+    <div v-else-if="!run" class="panel">
       <EmptyState
         title="Nenhuma avaliação nesta sessão"
         description="Corra a avaliação sintética para ver precisão, recuperação e o catálogo de produção."

@@ -29,7 +29,13 @@
       </label>
     </FilterBar>
     <div class="panel table-wrap">
-      <SkeletonBlock v-if="pending && !airplays.length" />
+      <template v-if="pending && !airplays.length">
+        <p class="load-status">
+          <BusySpinner />
+          A carregar…
+        </p>
+        <SkeletonBlock />
+      </template>
       <p v-else-if="error" class="state-line error">{{ error }}</p>
       <EmptyState
         v-else-if="!airplays.length"

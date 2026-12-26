@@ -15,6 +15,10 @@
 
     <p v-if="error" class="error">{{ error }}</p>
     <div v-if="pending && !loaded" class="panel">
+      <p class="load-status">
+        <BusySpinner />
+        A carregar…
+      </p>
       <SkeletonBlock :rows="6" />
     </div>
     <template v-else>
@@ -221,7 +225,7 @@ const attention = computed(() => {
       items.push({
         id: `fp-${recording.documentId}`,
         title: recording.title,
-        detail: `Fingerprint: ${recording.fingerprint.errorCode}`,
+        detail: `Fingerprint: ${errorLabelOf(recording.fingerprint.errorCode)}`,
         to: `/gravacoes?q=${encodeURIComponent(recording.title)}`,
       })
     }

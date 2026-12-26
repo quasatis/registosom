@@ -21,7 +21,13 @@
       Microfone activo. As janelas seguem enquanto esta página estiver aberta.
     </p>
     <div class="panel table-wrap">
-      <SkeletonBlock v-if="pending" />
+      <template v-if="pending">
+        <p class="load-status">
+          <BusySpinner />
+          A carregar…
+        </p>
+        <SkeletonBlock />
+      </template>
       <p v-else-if="loadError" class="state-line error">{{ loadError }}</p>
       <EmptyState
         v-else-if="!sources.length"
@@ -56,7 +62,14 @@
             <td>{{ labelOf(source.kind) }}</td>
             <td><StatusBadge :value="source.status" /></td>
             <td>
-              <StatusBadge :value="source.lastWindow?.decision" />
+              <span
+                v-if="source.lastWindow && !source.lastWindow.decision"
+                class="recognize-wait"
+              >
+                <BusySpinner compact quiet label="A processar" />
+                A reconhecer
+              </span>
+              <StatusBadge v-else :value="source.lastWindow?.decision" />
               <div class="muted mono">
                 {{ formatLuanda(source.lastWindow?.startedAt) }}
               </div>
@@ -118,7 +131,8 @@
           Cancelar
         </button>
         <button type="submit" form="source-form" :disabled="saving">
-          Criar fonte
+          <BusySpinner v-if="saving" quiet />
+          {{ saving ? 'A criar…' : 'Criar fonte' }}
         </button>
       </template>
     </SideDrawer>
@@ -159,6 +173,7 @@ const form = reactive({
 
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let micStop: (() => void) | null = null
+let micSourceId: string | null = null
 
 async function loadSources() {
   try {
@@ -167,6 +182,14 @@ async function loadSources() {
     )
     sources.value = payload.data
     loadError.value = ''
+    if (
+      micSourceId &&
+      !sources.value.some(
+        (source) => source.id === micSourceId && source.status === 'running',
+      )
+    ) {
+      stopMicrophone()
+    }
   } catch (cause) {
     loadError.value = errorMessage(cause)
   } finally {
@@ -231,17 +254,26 @@ async function startMicrophone(sourceId: string) {
   stopMicrophone()
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
   const context = new AudioContext()
+  try {
+    await context.audioWorklet.addModule('/pcm-capture-processor.js')
+  } catch (cause) {
+    stream.getTracks().forEach((track) => track.stop())
+    void context.close()
+    throw cause
+  }
   const input = context.createMediaStreamSource(stream)
-  const processor = context.createScriptProcessor(4096, 1, 1)
+  const processor = new AudioWorkletNode(context, 'pcm-capture')
   const chunks: Float32Array[] = []
   let collected = 0
   const windowSamples = Math.round(context.sampleRate * 10)
   const hopSamples = Math.round(context.sampleRate * 2)
   let sinceHop = 0
   let sending = false
+  micSourceId = sourceId
 
-  processor.onaudioprocess = (event) => {
-    const samples = new Float32Array(event.inputBuffer.getChannelData(0))
+  processor.port.onmessage = (event: MessageEvent<Float32Array>) => {
+    if (micSourceId !== sourceId) return
+    const samples = event.data
     chunks.push(samples)
     collected += samples.length
     sinceHop += samples.length
@@ -274,7 +306,15 @@ async function startMicrophone(sourceId: string) {
       body,
       headers: { 'idempotency-key': `${sourceId}:${started.toISOString()}` },
     })
-      .catch((cause) => toast.push('error', errorMessage(cause)))
+      .catch((cause) => {
+        if (httpStatus(cause) === 409) {
+          stopMicrophone()
+          toast.push('warn', errorMessage(cause))
+          void loadSources()
+          return
+        }
+        toast.push('error', errorMessage(cause))
+      })
       .finally(() => {
         sending = false
       })
@@ -287,6 +327,7 @@ async function startMicrophone(sourceId: string) {
   mute.connect(context.destination)
   micActive.value = true
   micStop = () => {
+    processor.port.onmessage = null
     processor.disconnect()
     mute.disconnect()
     input.disconnect()
@@ -294,6 +335,7 @@ async function startMicrophone(sourceId: string) {
     void context.close()
     micActive.value = false
     micStop = null
+    micSourceId = null
   }
 }
 
