@@ -132,6 +132,7 @@
             <span>Pesquisar</span>
             <kbd>Ctrl K</kbd>
           </button>
+          <ThemeSwitch />
           <ClientOnly>
             <span class="clock" title="Hora de Luanda">
               <AppIcon name="clock" :size="14" />
@@ -229,7 +230,6 @@ async function logout() {
   try {
     await $fetch('/api/v1/sessions', { method: 'DELETE' })
     user.value = null
-    toast.push('ok', 'Sessão terminada.')
     await navigateTo('/login')
   } catch (cause) {
     toast.push('error', errorMessage(cause))

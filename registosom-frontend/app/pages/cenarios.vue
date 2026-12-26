@@ -67,23 +67,27 @@
     />
     <form v-if="canWrite" class="panel" @submit.prevent="save">
       <h2>Nova versão</h2>
+      <p class="required-legend"><RequiredMark /> Campo obrigatório</p>
       <div class="grid-2">
         <label
-          >Picos mínimos<input
+          ><span class="field-label">Picos mínimos <RequiredMark /></span>
+          <input
             v-model.number="form.minPeaks"
             type="number"
             min="1"
             required
         /></label>
         <label
-          >Votos mínimos<input
+          ><span class="field-label">Votos mínimos <RequiredMark /></span>
+          <input
             v-model.number="form.minVotes"
             type="number"
             min="1"
             required
         /></label>
         <label
-          >Razão de unicidade<input
+          ><span class="field-label">Razão de unicidade <RequiredMark /></span>
+          <input
             v-model.number="form.uniquenessRatio"
             type="number"
             min="0.1"
@@ -91,7 +95,8 @@
             required
         /></label>
         <label
-          >Concentração mínima<input
+          ><span class="field-label">Concentração mínima <RequiredMark /></span>
+          <input
             v-model.number="form.minAlignmentConcentration"
             type="number"
             min="0"
@@ -101,7 +106,8 @@
         /></label>
       </div>
       <label
-        >Motivo<textarea v-model="reason" required minlength="3"></textarea>
+        ><span class="field-label">Motivo <RequiredMark /></span>
+        <textarea v-model="reason" required minlength="3"></textarea>
       </label>
       <p v-if="error" class="error">{{ error }}</p>
       <div class="form-actions">

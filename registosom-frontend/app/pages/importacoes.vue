@@ -21,6 +21,7 @@
       </div>
     </div>
     <form class="panel" @submit.prevent="submit">
+      <p class="required-legend"><RequiredMark /> Campo obrigatório</p>
       <fieldset>
         <legend>Amostra</legend>
         <FileDrop
@@ -29,6 +30,7 @@
           accept="audio/*,.wav"
           :file-name="audio?.name"
           :disabled="!canWrite"
+          required
           @change="audio = $event"
         />
       </fieldset>
@@ -48,8 +50,14 @@
           </select>
         </label>
         <div v-if="!recordingId" class="grid-2">
-          <label>Título<input v-model="title" :disabled="!canWrite" /></label>
-          <label>Artista<input v-model="artist" :disabled="!canWrite" /></label>
+          <label
+            ><span class="field-label">Título <RequiredMark /></span>
+            <input v-model="title" required :disabled="!canWrite" />
+          </label>
+          <label
+            ><span class="field-label">Artista <RequiredMark /></span>
+            <input v-model="artist" required :disabled="!canWrite" />
+          </label>
         </div>
       </fieldset>
       <fieldset>
@@ -63,7 +71,7 @@
             @change="invalid = $event"
           />
           <label
-            >Chave de idempotência
+            ><span class="field-label">Chave de idempotência <RequiredMark /></span>
             <input
               v-model="idempotencyKey"
               class="mono"

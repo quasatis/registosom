@@ -16,12 +16,16 @@
       </div>
     </section>
     <section class="login-panel">
+      <div class="login-theme">
+        <ThemeSwitch />
+      </div>
       <form @submit.prevent="submit">
         <p class="eyebrow">Acesso ao portal</p>
         <h1>Iniciar sessão</h1>
         <p class="lede">Use a conta da sua organização.</p>
+        <p class="required-legend"><RequiredMark /> Campo obrigatório</p>
         <label
-          >Correio electrónico
+          ><span class="field-label">Correio electrónico <RequiredMark /></span>
           <input
             v-model="email"
             type="email"
@@ -30,7 +34,7 @@
           />
         </label>
         <label
-          >Palavra-passe
+          ><span class="field-label">Palavra-passe <RequiredMark /></span>
           <input
             v-model="password"
             type="password"
@@ -64,7 +68,6 @@ async function submit() {
       body: { email: email.value, password: password.value },
     })
     useSessionUser().value = session.user
-    toast.push('ok', 'Sessão iniciada.')
     await navigateTo('/')
   } catch (cause) {
     error.value = errorMessage(cause)

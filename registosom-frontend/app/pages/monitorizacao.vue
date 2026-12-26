@@ -169,20 +169,24 @@
       @close="closeDrawer"
     >
       <form id="source-form" @submit.prevent="saveSource">
+        <p class="required-legend"><RequiredMark /> Campo obrigatório</p>
         <label
-          >Nome
+          ><span class="field-label">Nome <RequiredMark /></span>
           <input v-model="form.name" required maxlength="128" />
         </label>
         <label
-          >Tipo
-          <select v-model="form.kind">
+          ><span class="field-label">Tipo <RequiredMark /></span>
+          <select v-model="form.kind" required>
             <option value="browser">Microfone</option>
             <option value="stream">Fluxo</option>
             <option value="device">Dispositivo</option>
           </select>
         </label>
         <label v-if="form.kind !== 'browser'"
-          >{{ form.kind === 'stream' ? 'URL do fluxo' : 'Nome do dispositivo' }}
+          ><span class="field-label"
+            >{{ form.kind === 'stream' ? 'URL do fluxo' : 'Nome do dispositivo' }}
+            <RequiredMark /></span
+          >
           <input v-model="form.locator" required maxlength="1024" />
         </label>
         <p v-if="form.kind === 'device'" class="note">

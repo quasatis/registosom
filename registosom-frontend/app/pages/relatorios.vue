@@ -8,11 +8,11 @@
     <form class="report-toolbar" @submit.prevent="applyPeriod">
       <div class="report-period">
         <label
-          >De
+          ><span class="field-label">De <RequiredMark /></span>
           <input v-model="fromDay" type="date" required />
         </label>
         <label
-          >Até
+          ><span class="field-label">Até <RequiredMark /></span>
           <input v-model="toDay" type="date" required />
         </label>
       </div>

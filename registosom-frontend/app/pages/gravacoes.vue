@@ -122,8 +122,9 @@
       @close="selected = null"
     >
       <form id="authorization-form" @submit.prevent="save">
+        <p class="required-legend"><RequiredMark /> Campo obrigatório</p>
         <label
-          >Estado
+          ><span class="field-label">Estado <RequiredMark /></span>
           <select v-model="form.authorizationStatus" required>
             <option value="missing">Em falta</option>
             <option value="authorized">Autorizada</option>
@@ -139,7 +140,7 @@
           <textarea v-model="form.restrictions" maxlength="2000"></textarea>
         </label>
         <label
-          >Motivo
+          ><span class="field-label">Motivo <RequiredMark /></span>
           <textarea
             v-model="form.reason"
             required

@@ -54,10 +54,12 @@ type PaletteItem = {
   label: string
   hint: string
   icon: string
-  to: string
+  to?: string
+  theme?: ThemePreference
 }
 
 const open = useCommandPaletteOpen()
+const preference = useThemePreference()
 const query = ref('')
 const active = ref(0)
 const input = ref<HTMLInputElement | null>(null)
@@ -79,6 +81,15 @@ const results = computed(() => {
     icon: item.icon,
     to: item.to,
   }))
+  const themes: PaletteItem[] = (
+    ['system', 'light', 'dark'] as ThemePreference[]
+  ).map((theme) => ({
+    id: `theme-${theme}`,
+    label: `Tema: ${themeLabels[theme]}`,
+    hint: preference.value === theme ? 'Tema actual' : 'Aparência',
+    icon: themeIcons[theme],
+    theme,
+  }))
   const tracks: PaletteItem[] = recordings.value.map((recording) => ({
     id: `recording-${recording.documentId}`,
     label: recording.title,
@@ -93,7 +104,14 @@ const results = computed(() => {
           item.hint.toLowerCase().includes(needle),
       )
     : pages
-  return [...pageMatches, ...tracks].slice(0, 12)
+  const themeMatches = needle
+    ? themes.filter(
+        (item) =>
+          item.label.toLowerCase().includes(needle) ||
+          item.hint.toLowerCase().includes(needle),
+      )
+    : themes
+  return [...pageMatches, ...themeMatches, ...tracks].slice(0, 12)
 })
 
 watch(results, () => {
@@ -142,7 +160,11 @@ function close() {
 
 function go(item: PaletteItem) {
   close()
-  void navigateTo(item.to)
+  if (item.theme) {
+    preference.value = item.theme
+    return
+  }
+  if (item.to) void navigateTo(item.to)
 }
 
 function onKey(event: KeyboardEvent) {

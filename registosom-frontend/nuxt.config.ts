@@ -18,6 +18,12 @@ export default defineNuxtConfig({
     head: {
       title: 'Registosom',
       htmlAttrs: { lang: 'pt' },
+      script: [
+        {
+          innerHTML: `(function(){try{var m=document.cookie.match(/(?:^|; )registosom-theme=([^;]*)/);var pref=m?decodeURIComponent(m[1]).replace(/^"|"$/g,''):'system';if(pref!=='light'&&pref!=='dark'&&pref!=='system')pref='system';var theme=pref==='system'?(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):pref;var root=document.documentElement;root.dataset.theme=theme;root.style.colorScheme=theme;}catch(e){}})();`,
+          tagPosition: 'head',
+        },
+      ],
     },
   },
 })

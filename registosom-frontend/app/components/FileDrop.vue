@@ -6,7 +6,10 @@
     @drop.prevent="onDrop"
   >
     <AppIcon name="file" :size="20" />
-    <span class="file-drop-title">{{ label }}</span>
+    <span class="file-drop-title">
+      {{ label }}
+      <RequiredMark v-if="required" />
+    </span>
     <span class="file-drop-copy">{{ fileName || hint }}</span>
     <input
       type="file"
@@ -24,6 +27,7 @@ const props = defineProps<{
   accept?: string
   fileName?: string
   disabled?: boolean
+  required?: boolean
 }>()
 
 const emit = defineEmits<{
