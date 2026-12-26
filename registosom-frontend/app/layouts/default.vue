@@ -69,6 +69,24 @@
           </svg>
           Passagens
         </NuxtLink>
+        <NuxtLink to="/relatorios">
+          <svg
+            viewBox="0 0 16 16"
+            width="16"
+            height="16"
+            aria-hidden="true"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M4 2.5h6.5L13 5v8.5H4z" />
+            <path d="M10.5 2.5V5H13" />
+            <path d="M6 8h5M6 10.5h5" />
+          </svg>
+          Relatórios
+        </NuxtLink>
         <p class="nav-label">Laboratório</p>
         <NuxtLink to="/cenarios">
           <svg

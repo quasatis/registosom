@@ -50,10 +50,20 @@ export default defineEventHandler(async (event) => {
   if (method === 'DELETE' && path === 'sessions') {
     deleteCookie(event, 'registosom_session', { path: '/' })
   }
-  const text = await response.text()
-  setResponseStatus(event, response.status)
   const responseType = response.headers.get('content-type')
+  const disposition = response.headers.get('content-disposition')
+  setResponseStatus(event, response.status)
   if (responseType) setResponseHeader(event, 'content-type', responseType)
+  if (disposition) setResponseHeader(event, 'content-disposition', disposition)
+  const binary =
+    Boolean(responseType) &&
+    !responseType?.includes('application/json') &&
+    (!responseType?.includes('text/') || responseType.includes('text/csv'))
+  if (binary) {
+    const bytes = Buffer.from(await response.arrayBuffer())
+    return bytes.length ? bytes : null
+  }
+  const text = await response.text()
   if (!text) return null
   const parsed = responseType?.includes('application/json')
     ? JSON.parse(text)

@@ -1,4 +1,5 @@
 import { buildApp } from "./app.js";
+import { backfillCoverageIntervals } from "./coverage-store.js";
 import { migrate } from "./db.js";
 import { syncDirectory } from "./directory.js";
 import { ensureBucket } from "./storage.js";
@@ -7,6 +8,7 @@ async function waitReady(): Promise<void> {
   for (;;) {
     try {
       await migrate();
+      await backfillCoverageIntervals();
       await ensureBucket();
       return;
     } catch (error) {

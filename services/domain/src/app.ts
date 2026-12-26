@@ -3,6 +3,9 @@ import multipart from "@fastify/multipart";
 import bcrypt from "bcryptjs";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
+import { usageReportCsv, usageReportPdf, usageReportXlsx } from "./usage-report-export.js";
+import { coverageInPeriod } from "./coverage.js";
+import { loadCoverageIntervals, recordCoverageWindow } from "./coverage-store.js";
 import { asJson, newId, pool, query, sha256, type SqlRow } from "./db.js";
 import { HttpError } from "./errors.js";
 import { canonicalImportHash } from "./idempotency.js";
@@ -603,6 +606,7 @@ export async function buildApp() {
          VALUES (?, ?, 'monitor-window', ?, ?, ?, 'pending', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
         [newId(), organisationId, idempotencyKey, payloadHash, asJson({ windowId })],
       );
+      await recordCoverageWindow(organisationId, sourceId, start, end);
     } catch (error) {
       if (isDuplicate(error)) {
         const raced = await findJob(organisationId, idempotencyKey);
@@ -680,6 +684,46 @@ export async function buildApp() {
       total,
       pageCount,
     };
+  });
+
+  app.get("/api/v1/usage-reports", async (request) => {
+    const user = await authenticate(request);
+    return loadUsageReport(user, request, true);
+  });
+
+  app.get("/api/v1/usage-reports.csv", async (request, reply) => {
+    const user = await authenticate(request);
+    const report = await loadUsageReport(user, request, false);
+    const generatedAt = new Date();
+    const stamp = generatedAt.toISOString().slice(0, 10);
+    return reply
+      .header("content-type", "text/csv; charset=utf-8")
+      .header("content-disposition", `attachment; filename="relatorio-utilizacao-${stamp}.csv"`)
+      .send(usageReportCsv(report, generatedAt));
+  });
+
+  app.get("/api/v1/usage-reports.xlsx", async (request, reply) => {
+    const user = await authenticate(request);
+    const report = await loadUsageReport(user, request, false);
+    const generatedAt = new Date();
+    const stamp = generatedAt.toISOString().slice(0, 10);
+    const body = await usageReportXlsx(report, generatedAt);
+    return reply
+      .header("content-type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+      .header("content-disposition", `attachment; filename="relatorio-utilizacao-${stamp}.xlsx"`)
+      .send(body);
+  });
+
+  app.get("/api/v1/usage-reports.pdf", async (request, reply) => {
+    const user = await authenticate(request);
+    const report = await loadUsageReport(user, request, false);
+    const generatedAt = new Date();
+    const stamp = generatedAt.toISOString().slice(0, 10);
+    const body = await usageReportPdf(report, generatedAt);
+    return reply
+      .header("content-type", "application/pdf")
+      .header("content-disposition", `attachment; filename="relatorio-utilizacao-${stamp}.pdf"`)
+      .send(body);
   });
 
   app.get("/internal/capture/sources", async (request) => {
@@ -1043,6 +1087,239 @@ async function monitorSourcePayload(row: SqlRow) {
           errorMessage: last.error_message,
         }
       : null,
+  };
+}
+
+type UsageReportQuery = {
+  sourceId?: string;
+  recordingDocumentId?: string;
+  from?: string;
+  to?: string;
+  status?: string;
+  unknownPage?: string;
+  unknownLimit?: string;
+};
+
+async function loadUsageReport(user: AuthUser, request: FastifyRequest, paginate: boolean) {
+  const queryParams = request.query as UsageReportQuery;
+  const from = parseUtc(queryParams.from ?? "");
+  const to = parseUtc(queryParams.to ?? "");
+  if (!from || !to || to.getTime() <= from.getTime()) {
+    throw new HttpError(400, "VALIDATION_ERROR", "O relatório precisa de um período com início e fim válidos.");
+  }
+  if (queryParams.status && queryParams.status !== "open" && queryParams.status !== "closed") {
+    throw new HttpError(400, "VALIDATION_ERROR", "O estado da passagem deve ser open ou closed.");
+  }
+  if (queryParams.sourceId) await ownedSource(user.organisationId, queryParams.sourceId);
+
+  const sourceRows = await query<SqlRow>(
+    queryParams.sourceId
+      ? "SELECT id, name FROM monitor_source WHERE organisation_id = ? AND id = ? ORDER BY name"
+      : "SELECT id, name FROM monitor_source WHERE organisation_id = ? ORDER BY name",
+    queryParams.sourceId ? [user.organisationId, queryParams.sourceId] : [user.organisationId],
+  );
+
+  const fromMs = from.getTime();
+  const toMs = to.getTime();
+  let capturedMs = 0;
+  let uncoveredMs = 0;
+  for (const source of sourceRows) {
+    const totals = coverageInPeriod(await loadCoverageIntervals(String(source.id)), fromMs, toMs);
+    capturedMs += totals.capturedMs;
+    uncoveredMs += totals.uncoveredMs;
+  }
+  const periodMs = toMs - fromMs;
+  const coverageDenom = periodMs * sourceRows.length;
+  const coverage = {
+    periodMs,
+    sourceCount: sourceRows.length,
+    capturedMs,
+    uncoveredMs,
+    ratio: coverageDenom === 0 ? 0 : capturedMs / coverageDenom,
+  };
+
+  const windowFilters = ["w.organisation_id = ?", "w.started_at >= ?", "w.started_at < ?"];
+  const windowParams: unknown[] = [user.organisationId, toMysql(from), toMysql(to)];
+  if (queryParams.sourceId) {
+    windowFilters.push("w.source_id = ?");
+    windowParams.push(queryParams.sourceId);
+  }
+  const windowRows = await query<SqlRow>(
+    `SELECT w.id, w.source_id, w.started_at, w.ended_at, w.status, w.decision, w.recording_document_id, s.name AS source_name
+     FROM monitor_window w
+     JOIN monitor_source s ON s.id = w.source_id
+     WHERE ${windowFilters.join(" AND ")}
+     ORDER BY w.started_at DESC`,
+    windowParams,
+  );
+  const windows = {
+    total: 0,
+    accepted: 0,
+    unknown: 0,
+    ambiguous: 0,
+    insufficient_signal: 0,
+    failed: 0,
+    pending: 0,
+  };
+  const unknownRows: SqlRow[] = [];
+  for (const row of windowRows) {
+    windows.total += 1;
+    if (row.status === "failed") windows.failed += 1;
+    else if (row.status === "pending" || row.status === "processing") windows.pending += 1;
+    const decision = row.decision ? String(row.decision) : "";
+    if (decision === "accepted") {
+      if (!queryParams.recordingDocumentId || String(row.recording_document_id) === queryParams.recordingDocumentId) {
+        windows.accepted += 1;
+      }
+    } else if (decision === "unknown") {
+      windows.unknown += 1;
+      unknownRows.push(row);
+    } else if (decision === "ambiguous") {
+      windows.ambiguous += 1;
+      unknownRows.push(row);
+    } else if (decision === "insufficient_signal") {
+      windows.insufficient_signal += 1;
+      unknownRows.push(row);
+    }
+  }
+
+  const airplayFilters = ["a.organisation_id = ?", "a.started_at >= ?", "a.started_at < ?"];
+  const airplayParams: unknown[] = [user.organisationId, toMysql(from), toMysql(to)];
+  if (queryParams.sourceId) {
+    airplayFilters.push("a.source_id = ?");
+    airplayParams.push(queryParams.sourceId);
+  }
+  if (queryParams.recordingDocumentId) {
+    airplayFilters.push("a.recording_document_id = ?");
+    airplayParams.push(queryParams.recordingDocumentId);
+  }
+  if (queryParams.status) {
+    airplayFilters.push("a.status = ?");
+    airplayParams.push(queryParams.status);
+  }
+  const airplayWhere = airplayFilters.join(" AND ");
+  const airplayTotals = await query<SqlRow>(
+    `SELECT COUNT(*) AS total,
+            COALESCE(SUM(TIMESTAMPDIFF(MICROSECOND, a.started_at, a.ended_at) / 1000), 0) AS duration_ms
+     FROM airplay a
+     WHERE ${airplayWhere}`,
+    airplayParams,
+  );
+  const playCount = Number(airplayTotals[0]?.total ?? 0);
+  const identifiedDurationMs = Math.max(0, Math.round(Number(airplayTotals[0]?.duration_ms ?? 0)));
+  const limit = paginate ? pageLimit(request) : Math.max(playCount, 1);
+  const requestedPage = paginate ? pageNumber(request) : 1;
+  const pageCount = playCount === 0 ? 0 : Math.ceil(playCount / limit);
+  const page = pageCount === 0 ? 1 : Math.min(requestedPage, pageCount);
+  const offset = (page - 1) * limit;
+  const playRows = await query<SqlRow>(
+    paginate
+      ? `SELECT a.*, s.name AS source_name
+         FROM airplay a
+         JOIN monitor_source s ON s.id = a.source_id
+         WHERE ${airplayWhere}
+         ORDER BY a.started_at DESC
+         LIMIT ? OFFSET ?`
+      : `SELECT a.*, s.name AS source_name
+         FROM airplay a
+         JOIN monitor_source s ON s.id = a.source_id
+         WHERE ${airplayWhere}
+         ORDER BY a.started_at DESC`,
+    paginate ? [...airplayParams, limit, offset] : airplayParams,
+  );
+
+  const unknownLimitRaw = Number(queryParams.unknownLimit ?? 10);
+  const unknownLimit = paginate
+    ? Number.isFinite(unknownLimitRaw) && unknownLimitRaw >= 1
+      ? Math.min(Math.floor(unknownLimitRaw), 100)
+      : 10
+    : Math.max(unknownRows.length, 1);
+  const unknownRequested = Number(queryParams.unknownPage ?? 1);
+  const unknownTotal = unknownRows.length;
+  const unknownPageCount = unknownTotal === 0 ? 0 : Math.ceil(unknownTotal / unknownLimit);
+  const unknownPage = unknownPageCount === 0 ? 1 : Math.min(Number.isFinite(unknownRequested) && unknownRequested >= 1 ? Math.floor(unknownRequested) : 1, unknownPageCount);
+  const unknownOffset = paginate ? (unknownPage - 1) * unknownLimit : 0;
+  const unknownPageRows = paginate ? unknownRows.slice(unknownOffset, unknownOffset + unknownLimit) : unknownRows;
+
+  const recordings = await listRecordings();
+  const titles = new Map(
+    recordings
+      .filter((item) => item.organisationDocumentId === user.organisationDocumentId)
+      .map((item) => [item.documentId, item]),
+  );
+  const recording = queryParams.recordingDocumentId ? titles.get(queryParams.recordingDocumentId) : undefined;
+
+  return {
+    from: from.toISOString(),
+    to: to.toISOString(),
+    filters: {
+      sourceId: queryParams.sourceId ?? null,
+      sourceName: queryParams.sourceId ? String(sourceRows[0]?.name ?? "") : null,
+      recordingDocumentId: queryParams.recordingDocumentId ?? null,
+      recordingLabel: recording ? `${recording.title} — ${recording.artist}` : queryParams.recordingDocumentId ?? null,
+      status: queryParams.status ?? null,
+    },
+    coverage,
+    windows,
+    plays: {
+      count: playCount,
+      identifiedDurationMs,
+    },
+    airplays: {
+      data: playRows.map((row) => airplayPayload(row, titles)),
+      page,
+      limit,
+      total: playCount,
+      pageCount,
+    },
+    unknowns: {
+      data: unknownPageRows.map((row) => unknownPayload(row, titles)),
+      page: unknownPage,
+      limit: unknownLimit,
+      total: unknownTotal,
+      pageCount: unknownPageCount,
+    },
+  };
+}
+
+function unknownPayload(
+  row: SqlRow,
+  titles: Map<string, { title: string; artist: string }>,
+) {
+  const recording = row.recording_document_id ? titles.get(String(row.recording_document_id)) : undefined;
+  return {
+    id: row.id,
+    sourceId: row.source_id,
+    sourceName: row.source_name,
+    startedAt: row.started_at,
+    endedAt: row.ended_at,
+    status: row.status,
+    decision: row.decision,
+    recordingDocumentId: row.recording_document_id,
+    title: recording?.title ?? null,
+    artist: recording?.artist ?? null,
+  };
+}
+
+function airplayPayload(
+  row: SqlRow,
+  titles: Map<string, { title: string; artist: string }>,
+) {
+  const recording = titles.get(String(row.recording_document_id));
+  const started = new Date(row.started_at as string).getTime();
+  const ended = new Date(row.ended_at as string).getTime();
+  return {
+    id: row.id,
+    sourceId: row.source_id,
+    sourceName: row.source_name,
+    recordingDocumentId: row.recording_document_id,
+    title: recording?.title ?? null,
+    artist: recording?.artist ?? null,
+    startedAt: row.started_at,
+    endedAt: row.ended_at,
+    durationMs: Number.isFinite(started) && Number.isFinite(ended) ? Math.max(0, ended - started) : null,
+    status: row.status,
+    windowCount: Number(row.window_count),
   };
 }
 

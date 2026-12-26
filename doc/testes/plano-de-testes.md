@@ -33,3 +33,7 @@ Testes que fecham esta fase:
 - A mesma chave e o mesmo checksum não criam outra gravação. A mesma chave com outro corpo responde 409.
 - Um utilizador da organização externa não lê gravações do piloto.
 - Mudar limiares grava o motivo e a versão anterior.
+- Janelas sobrepostas unem-se na cobertura; a duração captada não é a soma das janelas.
+- Um período sem janelas aparece como sem captação e não como ausência de música.
+- Um utilizador da organização externa não lê o relatório de utilização do piloto.
+- A exportação CSV, Excel e PDF do relatório conserva os filtros, a data de geração e a versão, e inclui todas as passagens e janelas sem identificação do período.

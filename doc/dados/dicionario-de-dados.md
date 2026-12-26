@@ -41,5 +41,9 @@ erDiagram
 - `import_batch`, `import_item` — lote e erros por item.
 - `audit_event` — actor, instante, motivo, antes e depois. Sem segredos nem áudio.
 - `job` — fila. A chave de idempotência é única por organização.
+- `monitor_source` — fonte de monitorização: nome, tipo (`stream`, `device`, `browser`), localizador e estado.
+- `monitor_window` — janela de áudio recebida, com decisão do motor quando o reconhecimento termina.
+- `airplay` — passagem agregada depois de duas janelas aceites seguidas da mesma gravação.
+- `coverage_interval` — união dos intervalos das janelas recebidas por fonte. O relatório usa esta união; o tempo sem intervalo é sem captação, não ausência de música.
 
 A indexação só inclui gravações `authorized` e fingerprints do perfil `perfil-1`.
