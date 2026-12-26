@@ -1,0 +1,7 @@
+node_modules
+.strapi
+.tmp
+dist
+build
+.cache
+.git

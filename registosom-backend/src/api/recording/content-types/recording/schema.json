@@ -1,0 +1,53 @@
+{
+  "kind": "collectionType",
+  "collectionName": "recordings",
+  "info": {
+    "singularName": "recording",
+    "pluralName": "recordings",
+    "displayName": "Gravação"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "title": {
+      "type": "string",
+      "required": true
+    },
+    "artist": {
+      "type": "string",
+      "required": true
+    },
+    "versionLabel": {
+      "type": "string"
+    },
+    "durationMs": {
+      "type": "integer"
+    },
+    "origin": {
+      "type": "string"
+    },
+    "isrc": {
+      "type": "string"
+    },
+    "authorizationStatus": {
+      "type": "enumeration",
+      "enum": ["missing", "authorized", "suspended"],
+      "default": "missing",
+      "required": true
+    },
+    "purpose": {
+      "type": "text"
+    },
+    "restrictions": {
+      "type": "text"
+    },
+    "organisation": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::organisation.organisation",
+      "inversedBy": "recordings"
+    }
+  }
+}

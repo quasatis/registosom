@@ -1,0 +1,90 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Registosom domain API",
+    "version": "0.1.0",
+    "description": "Contrato da fase experimental. A aceitação de um trabalho assíncrono não significa conclusão."
+  },
+  "servers": [{ "url": "http://localhost:4000" }],
+  "components": {
+    "securitySchemes": {
+      "bearer": { "type": "http", "scheme": "bearer" }
+    },
+    "parameters": {
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": { "type": "string" }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code", "message", "correlationId"],
+            "properties": {
+              "code": { "type": "string" },
+              "message": { "type": "string" },
+              "correlationId": { "type": "string" }
+            }
+          }
+        }
+      },
+      "Decision": {
+        "type": "string",
+        "enum": ["accepted", "ambiguous", "unknown", "insufficient_signal"]
+      }
+    }
+  },
+  "paths": {
+    "/health": {
+      "get": { "summary": "Disponibilidade do serviço", "responses": { "200": { "description": "Serviço disponível" } } }
+    },
+    "/api/v1/sessions": {
+      "post": { "summary": "Criar sessão", "responses": { "201": { "description": "Sessão criada" }, "401": { "description": "Credenciais inválidas" } } },
+      "get": { "summary": "Sessão actual", "security": [{ "bearer": [] }], "responses": { "200": { "description": "Utilizador autenticado" } } },
+      "delete": { "summary": "Terminar sessão", "responses": { "204": { "description": "Sessão terminada" } } }
+    },
+    "/api/v1/recordings": {
+      "get": { "summary": "Listar gravações da organização", "security": [{ "bearer": [] }], "responses": { "200": { "description": "Página de gravações" } } },
+      "post": { "summary": "Registar gravação", "security": [{ "bearer": [] }], "responses": { "201": { "description": "Gravação criada" } } }
+    },
+    "/api/v1/recordings/{id}/authorization": {
+      "post": { "summary": "Alterar autorização e auditar", "security": [{ "bearer": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Autorização actualizada" } } }
+    },
+    "/api/v1/reference-imports": {
+      "post": {
+        "summary": "Iniciar importação assíncrona",
+        "security": [{ "bearer": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "responses": { "202": { "description": "Lote aceite, ainda não concluído" }, "409": { "description": "Conflito de idempotência" } }
+      }
+    },
+    "/api/v1/reference-imports/{id}": {
+      "get": { "summary": "Estado da importação", "security": [{ "bearer": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Lote" } } }
+    },
+    "/api/v1/recognitions": {
+      "post": { "summary": "Reconhecer um segmento", "security": [{ "bearer": [] }], "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }], "responses": { "201": { "description": "Decisão registada" }, "409": { "description": "Sem índice activo ou conflito de idempotência" } } }
+    },
+    "/api/v1/scenarios": {
+      "get": { "summary": "Listar versões do cenário", "security": [{ "bearer": [] }], "responses": { "200": { "description": "Cenários" } } }
+    },
+    "/api/v1/scenarios/{id}": {
+      "put": { "summary": "Criar nova versão de limiares sem reescrever a anterior", "security": [{ "bearer": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Nova versão" } } }
+    },
+    "/api/v1/evaluations": {
+      "post": { "summary": "Iniciar avaliação", "security": [{ "bearer": [] }], "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }], "responses": { "202": { "description": "Avaliação aceite" } } },
+      "get": { "summary": "Listar avaliações", "security": [{ "bearer": [] }], "responses": { "200": { "description": "Avaliações" } } }
+    },
+    "/api/v1/evaluations/{id}": {
+      "get": { "summary": "Consultar avaliação", "security": [{ "bearer": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Avaliação" } } }
+    },
+    "/api/v1/index-publications/{id}/activate": {
+      "post": { "summary": "Repor um índice compatível como activo", "security": [{ "bearer": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Índice activo" }, "409": { "description": "Índice incompatível" } } }
+    }
+  }
+}

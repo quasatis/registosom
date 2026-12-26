@@ -1,0 +1,14 @@
+node_modules
+**/node_modules
+.nuxt
+.output
+dist
+build
+.tmp
+.cache
+.strapi
+.git
+coverage
+__pycache__
+.pytest_cache
+*.sqlite

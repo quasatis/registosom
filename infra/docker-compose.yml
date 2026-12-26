@@ -1,0 +1,165 @@
+name: registosom
+
+services:
+  mysql:
+    image: mysql:8.4
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --default-time-zone=+00:00
+    environment:
+      MYSQL_ROOT_PASSWORD: root_local
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql/01-databases.sql:/docker-entrypoint-initdb.d/01-databases.sql:ro
+    ports:
+      - "3306:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot_local"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  minio:
+    image: chainguard/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: registosom
+      MINIO_ROOT_PASSWORD: registosom-local
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+
+  registosom-backend:
+    container_name: registosom-backend
+    build: ../registosom-backend
+    environment:
+      HOST: 0.0.0.0
+      PORT: 1337
+      APP_KEYS: dGVzdGtleW9uZWZvcjEyMzQ1Njc4,dGVzdGtleXR3b2ZvcjEyMzQ1Njc4,dGVzdGtleXRocmVlZm9yMTIzNDU2,dGVzdGtleWZvdXJmb3IxMjM0NTY3
+      API_TOKEN_SALT: bG9jYWxhcGl0b2tlbnNhbHQyMDI2
+      ADMIN_JWT_SECRET: bG9jYWxhZG1pbmp3dHNlY3JldDIwMjY
+      TRANSFER_TOKEN_SALT: bG9jYWx0cmFuc2ZlcnNhbHQyMDI2
+      JWT_SECRET: bG9jYWxqd3RzZWNyZXQyMDI2
+      ENCRYPTION_KEY: bG9jYWxlbmNyeXB0aW9ua2V5MjAyNg
+      DATABASE_CLIENT: mysql
+      DATABASE_HOST: mysql
+      DATABASE_PORT: 3306
+      DATABASE_NAME: strapi
+      DATABASE_USERNAME: strapi
+      DATABASE_PASSWORD: strapi_local
+      DATABASE_SSL: "false"
+      STRAPI_TOKEN_PATH: /shared/api-token
+      SEED_ADMIN_EMAIL: admin@registosom.local
+      SEED_ADMIN_PASSWORD: AdminPiloto!2026
+      FLAG_NPS: "false"
+      FLAG_PROMOTE_EE: "false"
+    volumes:
+      - ../registosom-backend:/app
+      - backend_node_modules:/app/node_modules
+      - api_token:/shared
+    ports:
+      - "1338:1337"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:1337/_health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 40
+      start_period: 1500s
+
+  domain:
+    build: ../services/domain
+    environment:
+      PORT: 4000
+      ACR_DATABASE_HOST: mysql
+      ACR_DATABASE_PORT: 3306
+      ACR_DATABASE_NAME: acr
+      ACR_DATABASE_USER: acr
+      ACR_DATABASE_PASSWORD: acr_local
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: 9000
+      MINIO_ACCESS_KEY: registosom
+      MINIO_SECRET_KEY: registosom-local
+      MINIO_BUCKET: references
+      MINIO_SECURE: "false"
+      STRAPI_URL: http://registosom-backend:1337
+      STRAPI_TOKEN_FILE: /shared/api-token
+      WORKER_URL: http://worker:8080
+      CAPTURE_TOKEN: registosom-capture-local
+      SEED_GESTOR_PASSWORD: GestorPiloto!2026
+      SEED_AUDITOR_PASSWORD: AuditorPiloto!2026
+      SEED_PORTAL_ADMIN_PASSWORD: AdminPortal!2026
+      SEED_EXTERNO_PASSWORD: ExternoPiloto!2026
+    volumes:
+      - ../services/domain:/app
+      - domain_node_modules:/app/node_modules
+      - api_token:/shared:ro
+    ports:
+      - "4000:4000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 40
+      start_period: 120s
+
+  worker:
+    build:
+      context: ..
+      dockerfile: workers/processing/Dockerfile
+    environment:
+      ACR_DATABASE_HOST: mysql
+      ACR_DATABASE_PORT: 3306
+      ACR_DATABASE_NAME: acr
+      ACR_DATABASE_USER: acr
+      ACR_DATABASE_PASSWORD: acr_local
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: 9000
+      MINIO_ACCESS_KEY: registosom
+      MINIO_SECRET_KEY: registosom-local
+      MINIO_BUCKET: references
+      MINIO_SECURE: "false"
+      STRAPI_URL: http://registosom-backend:1337
+      STRAPI_TOKEN_FILE: /shared/api-token
+      AUTHORIZED_MANIFEST: /datasets/autorizado/manifest.json
+    volumes:
+      - ../services/acr:/opt/acr
+      - ../workers/processing:/opt/worker
+      - api_token:/shared:ro
+      - ../datasets/autorizado:/datasets/autorizado:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
+      minio:
+        condition: service_started
+      registosom-backend:
+        condition: service_healthy
+
+  capturer:
+    build:
+      context: ..
+      dockerfile: workers/capture/Dockerfile
+    environment:
+      DOMAIN_URL: http://domain:4000
+      CAPTURE_TOKEN: registosom-capture-local
+      CAPTURE_KINDS: stream
+    volumes:
+      - ../workers/capture:/opt/capture
+    depends_on:
+      domain:
+        condition: service_healthy
+
+volumes:
+  mysql_data:
+  minio_data:
+  backend_node_modules:
+  domain_node_modules:
+  api_token:

@@ -1,0 +1,30 @@
+{
+  "$id": "https://registosom.local/schemas/fingerprint-1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "extractorVersion", "profileVersion", "sampleRate", "timeUnit", "hopSize", "hashFormat", "peakCount", "durationMs", "hashes"],
+  "properties": {
+    "schemaVersion": { "const": "1" },
+    "extractorVersion": { "const": "landmarks-1" },
+    "profileVersion": { "const": "perfil-1" },
+    "sampleRate": { "const": 11025 },
+    "timeUnit": { "const": "frame" },
+    "hopSize": { "const": 256 },
+    "hashFormat": { "const": "u32:f1_10_f2_10_dt_10" },
+    "peakCount": { "type": "integer", "minimum": 0 },
+    "durationMs": { "type": "integer", "minimum": 0 },
+    "hashes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["hash", "offsetFrame"],
+        "properties": {
+          "hash": { "type": "integer", "minimum": 0 },
+          "offsetFrame": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  }
+}

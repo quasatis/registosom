@@ -1,0 +1,246 @@
+<template>
+  <main>
+    <PageHeader
+      eyebrow="Operação"
+      title="Importação"
+      description="Um ficheiro inválido não transforma o lote num sucesso. Reenviar a mesma chave não cria outra gravação."
+    />
+    <p v-if="!canWrite" class="note">Consulta apenas</p>
+    <form class="panel" @submit.prevent="submit">
+      <fieldset>
+        <legend>Amostra</legend>
+        <label
+          >Ficheiro de áudio da amostra
+          <input type="file" accept="audio/*,.wav" @change="onAudio" />
+        </label>
+      </fieldset>
+      <fieldset>
+        <legend>Gravação</legend>
+        <label
+          >Gravação existente
+          <select v-model="recordingId">
+            <option value="">Criar gravação nova</option>
+            <option
+              v-for="recording in recordings"
+              :key="recording.documentId"
+              :value="recording.documentId"
+            >
+              {{ recording.title }} — {{ recording.artist }}
+            </option>
+          </select>
+        </label>
+        <div v-if="!recordingId" class="grid-2">
+          <label>Título<input v-model="title" /></label>
+          <label>Artista<input v-model="artist" /></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Controlo</legend>
+        <div class="grid-2">
+          <label
+            >Ficheiro inválido de controlo
+            <input type="file" @change="onInvalid" />
+          </label>
+          <label
+            >Chave de idempotência
+            <input v-model="idempotencyKey" class="mono" required />
+          </label>
+        </div>
+      </fieldset>
+      <p v-if="error" class="error">{{ error }}</p>
+      <div class="form-actions">
+        <div class="row">
+          <button
+            class="secondary"
+            type="button"
+            :disabled="pending || !lastForm || !canWrite"
+            @click="resend"
+          >
+            Reenviar o mesmo lote
+          </button>
+          <button class="secondary" type="button" @click="newKey">
+            Nova chave
+          </button>
+        </div>
+        <button type="submit" :disabled="pending || !canWrite">Enviar</button>
+      </div>
+    </form>
+    <section v-if="batch" class="panel">
+      <div class="section-head">
+        <h2>Estado</h2>
+        <StatusBadge :value="batch.status" />
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Item</th>
+              <th>Estado</th>
+              <th>Erro</th>
+              <th>Gravação</th>
+              <th>Reutilizado</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in batch.items" :key="item.itemKey">
+              <td>{{ item.filename }}</td>
+              <td><StatusBadge :value="item.status" /></td>
+              <td>{{ item.errorMessage || item.errorCode || '—' }}</td>
+              <td class="mono">{{ item.recordingDocumentId || '—' }}</td>
+              <td>{{ item.reused ? 'Sim' : 'Não' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</template>
+
+<script setup lang="ts">
+type Recording = { documentId: string; title: string; artist: string }
+type ImportItem = {
+  itemKey: string
+  filename: string
+  status: string
+  errorCode: string | null
+  errorMessage: string | null
+  recordingDocumentId: string | null
+  reused: boolean
+}
+type ImportBatch = {
+  id: string
+  status: string
+  completed: boolean
+  items: ImportItem[]
+}
+
+const user = useSessionUser()
+const canWrite = computed(() => user.value?.role !== 'auditor')
+const recordingId = ref('')
+const title = ref('Amostra importada')
+const artist = ref('Artista piloto')
+const audio = ref<File | null>(null)
+const invalid = ref<File | null>(null)
+const idempotencyKey = useState('importacoes-idempotency-key', () =>
+  crypto.randomUUID(),
+)
+const pending = ref(false)
+const error = ref('')
+const batch = ref<ImportBatch | null>(null)
+const lastForm = ref<FormData | null>(null)
+const requestFetch = useRequestFetch()
+const toast = useToast()
+
+onBeforeRouteLeave(() => {
+  clearNuxtState('importacoes-idempotency-key')
+})
+
+const { data: recordingList } = await useAsyncData(
+  'importacoes-recordings',
+  async () => {
+    try {
+      const listed = await requestFetch<{ data: Recording[] }>(
+        '/api/v1/recordings',
+      )
+      return listed.data
+    } catch {
+      return []
+    }
+  },
+)
+const recordings = computed(() => recordingList.value ?? [])
+
+function onAudio(event: Event) {
+  audio.value = (event.target as HTMLInputElement).files?.[0] ?? null
+}
+function onInvalid(event: Event) {
+  invalid.value = (event.target as HTMLInputElement).files?.[0] ?? null
+}
+function newKey() {
+  idempotencyKey.value = crypto.randomUUID()
+  lastForm.value = null
+}
+
+function buildForm() {
+  if (!audio.value) throw new Error('Escolha o ficheiro de áudio.')
+  const items = [
+    {
+      itemKey: 'audio',
+      filename: audio.value.name,
+      recordingDocumentId: recordingId.value || undefined,
+      title: recordingId.value ? undefined : title.value,
+      artist: recordingId.value ? undefined : artist.value,
+      origin: 'laboratório',
+      versionLabel: 'estúdio',
+    },
+  ]
+  const form = new FormData()
+  form.set(audio.value.name, audio.value, audio.value.name)
+  if (invalid.value) {
+    items.push({
+      itemKey: 'invalido',
+      filename: invalid.value.name,
+      title: 'Ficheiro inválido',
+      artist: 'Controlo',
+      origin: 'laboratório',
+      versionLabel: 'controlo',
+      recordingDocumentId: undefined,
+    })
+    form.set(invalid.value.name, invalid.value, invalid.value.name)
+  }
+  form.set('manifest', JSON.stringify({ items }))
+  return form
+}
+
+async function send(form: FormData, key: string) {
+  pending.value = true
+  error.value = ''
+  try {
+    const accepted = await $fetch<ImportBatch>('/api/v1/reference-imports', {
+      method: 'POST',
+      body: form,
+      headers: { 'idempotency-key': key },
+    })
+    batch.value = accepted
+    toast.push('ok', 'Lote aceite.')
+    for (
+      let attempt = 0;
+      attempt < 40 && !batch.value.completed;
+      attempt += 1
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 2000))
+      batch.value = await $fetch<ImportBatch>(
+        `/api/v1/reference-imports/${accepted.id}`,
+      )
+    }
+    if (batch.value.status === 'completed_with_errors') {
+      toast.push('warn', 'Importação concluída com erros.')
+    } else if (batch.value.status === 'failed') {
+      toast.push('error', 'Importação falhada.')
+    } else if (batch.value.completed) {
+      toast.push('ok', 'Importação concluída.')
+    }
+  } catch (cause) {
+    error.value = errorMessage(cause)
+    toast.push('error', error.value)
+  } finally {
+    pending.value = false
+  }
+}
+
+async function submit() {
+  try {
+    lastForm.value = buildForm()
+  } catch (cause) {
+    error.value =
+      cause instanceof Error ? cause.message : 'Formulário incompleto.'
+    return
+  }
+  await send(lastForm.value, idempotencyKey.value)
+}
+
+async function resend() {
+  if (!lastForm.value) return
+  await send(lastForm.value, idempotencyKey.value)
+}
+</script>
