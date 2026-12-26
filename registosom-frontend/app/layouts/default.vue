@@ -14,7 +14,9 @@
     />
     <aside class="rail">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true">R</div>
+        <RailTooltip text="Registosom" :enabled="railCollapsed">
+          <div class="brand-mark" aria-hidden="true">R</div>
+        </RailTooltip>
         <div class="brand-copy">
           <strong>Registosom</strong>
           <span>Consola de operação</span>
@@ -30,51 +32,75 @@
       </div>
       <nav aria-label="Secções">
         <p class="nav-label">Painel</p>
-        <NuxtLink
+        <RailTooltip
           v-for="item in grouped.painel"
           :key="item.to"
-          class="nav-link"
-          :to="item.to"
-          @click="mobileNavOpen = false"
+          :text="item.label"
+          :enabled="railCollapsed"
         >
-          <AppIcon :name="item.icon" />
-          <span class="nav-text">{{ item.label }}</span>
-        </NuxtLink>
+          <NuxtLink
+            class="nav-link"
+            :to="item.to"
+            :aria-label="item.label"
+            @click="mobileNavOpen = false"
+          >
+            <AppIcon :name="item.icon" />
+            <span class="nav-text">{{ item.label }}</span>
+          </NuxtLink>
+        </RailTooltip>
         <p class="nav-label">Operação</p>
-        <NuxtLink
+        <RailTooltip
           v-for="item in grouped.operacao"
           :key="item.to"
-          class="nav-link"
-          :to="item.to"
-          @click="mobileNavOpen = false"
+          :text="item.label"
+          :enabled="railCollapsed"
         >
-          <AppIcon :name="item.icon" />
-          <span class="nav-text">{{ item.label }}</span>
-        </NuxtLink>
+          <NuxtLink
+            class="nav-link"
+            :to="item.to"
+            :aria-label="item.label"
+            @click="mobileNavOpen = false"
+          >
+            <AppIcon :name="item.icon" />
+            <span class="nav-text">{{ item.label }}</span>
+          </NuxtLink>
+        </RailTooltip>
         <p class="nav-label">Laboratório</p>
-        <NuxtLink
+        <RailTooltip
           v-for="item in grouped.laboratorio"
           :key="item.to"
-          class="nav-link"
-          :to="item.to"
-          @click="mobileNavOpen = false"
+          :text="item.label"
+          :enabled="railCollapsed"
         >
-          <AppIcon :name="item.icon" />
-          <span class="nav-text">{{ item.label }}</span>
-        </NuxtLink>
+          <NuxtLink
+            class="nav-link"
+            :to="item.to"
+            :aria-label="item.label"
+            @click="mobileNavOpen = false"
+          >
+            <AppIcon :name="item.icon" />
+            <span class="nav-text">{{ item.label }}</span>
+          </NuxtLink>
+        </RailTooltip>
       </nav>
       <div class="rail-foot">
-        <button
-          class="rail-toggle desktop-only"
-          type="button"
-          :aria-pressed="railCollapsed"
-          @click="toggleRail"
+        <RailTooltip
+          :text="railCollapsed ? 'Expandir' : 'Recolher'"
+          :enabled="railCollapsed"
         >
-          <AppIcon :name="railCollapsed ? 'expand' : 'collapse'" />
-          <span class="rail-foot-copy">{{
-            railCollapsed ? 'Expandir' : 'Recolher'
-          }}</span>
-        </button>
+          <button
+            class="rail-toggle desktop-only"
+            type="button"
+            :aria-pressed="railCollapsed"
+            :aria-label="railCollapsed ? 'Expandir' : 'Recolher'"
+            @click="toggleRail"
+          >
+            <AppIcon :name="railCollapsed ? 'expand' : 'collapse'" />
+            <span class="rail-foot-copy">{{
+              railCollapsed ? 'Expandir' : 'Recolher'
+            }}</span>
+          </button>
+        </RailTooltip>
       </div>
     </aside>
     <div class="workspace">

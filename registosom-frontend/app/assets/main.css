@@ -274,6 +274,69 @@ h3 {
   padding-inline: 0.4rem;
 }
 
+.rail-tip-host {
+  display: block;
+}
+
+.brand .rail-tip-host {
+  display: grid;
+  flex: none;
+}
+
+.rail-foot .rail-tip-host {
+  display: block;
+}
+
+.rail-tooltip {
+  position: fixed;
+  z-index: 60;
+  padding: 0.32rem 0.55rem;
+  background: #102033;
+  color: white;
+  border: 1px solid rgb(255 255 255 / 8%);
+  border-radius: 6px;
+  box-shadow: 0 8px 20px rgb(8 17 27 / 28%);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateY(-50%);
+  animation: rail-tooltip-in 0.14s ease;
+}
+
+.rail-tooltip::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: -4px;
+  width: 8px;
+  height: 8px;
+  background: #102033;
+  border-left: 1px solid rgb(255 255 255 / 8%);
+  border-bottom: 1px solid rgb(255 255 255 / 8%);
+  transform: translateY(-50%) rotate(45deg);
+}
+
+@keyframes rail-tooltip-in {
+  from {
+    opacity: 0;
+    transform: translateY(-50%) translateX(-4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(-50%) translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail-tooltip {
+    animation: none;
+  }
+}
+
 .rail-foot {
   margin-top: auto;
   padding: 0.75rem 0.45rem 0.2rem;
