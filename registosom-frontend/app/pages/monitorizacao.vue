@@ -3,14 +3,14 @@
     <PageHeader
       eyebrow="Operação"
       title="Monitorização"
-      description="Uma fonte em execução envia janelas de áudio. A passagem só aparece depois de duas janelas aceites seguidas da mesma gravação."
+      description="Cada fonte deve ter o seu próprio fluxo ou dispositivo. A captação recente e a passagem aberta dizem se essa rádio, TV ou local está a tocar uma gravação."
     >
       <template #actions>
         <span class="live-indicator">
           <span class="live-dot" />
           Em directo
         </span>
-        <button v-if="canWrite" type="button" @click="drawerOpen = true">
+        <button v-if="canWrite" type="button" @click="openCreate">
           <AppIcon name="plus" />
           Nova fonte
         </button>
@@ -18,7 +18,8 @@
     </PageHeader>
     <p v-if="!canWrite" class="note">Consulta apenas</p>
     <p v-if="micActive" class="note">
-      Microfone activo. As janelas seguem enquanto esta página estiver aberta.
+      Microfone activo em {{ micSourceName }}. As janelas seguem enquanto esta
+      página estiver aberta. Só um microfone pode captar de cada vez.
     </p>
     <div class="panel table-wrap">
       <template v-if="pending && !sources.length">
@@ -35,7 +36,7 @@
         description="Crie uma fonte de microfone, fluxo ou dispositivo para começar a captar."
         icon="monitor"
       >
-        <button v-if="canWrite" type="button" @click="drawerOpen = true">
+        <button v-if="canWrite" type="button" @click="openCreate">
           Nova fonte
         </button>
       </EmptyState>
@@ -45,6 +46,7 @@
             <th>Fonte</th>
             <th>Tipo</th>
             <th>Estado</th>
+            <th>A tocar</th>
             <th>Última janela</th>
             <th>Acção</th>
           </tr>
@@ -52,7 +54,7 @@
         <tbody>
           <tr v-for="source in sources" :key="source.id">
             <td>
-              <span v-if="source.status === 'running'" class="live-dot" />
+              <span v-if="source.capturing" class="live-dot" />
               {{ source.name }}
               <div class="muted">{{ source.locator }}</div>
               <div v-if="source.errorMessage" class="muted">
@@ -60,16 +62,48 @@
               </div>
             </td>
             <td>{{ labelOf(source.kind) }}</td>
-            <td><StatusBadge :value="source.status" /></td>
+            <td>
+              <StatusBadge :value="source.status" />
+              <div v-if="source.capturing" class="muted">A captar</div>
+              <div v-else-if="source.status === 'running'" class="muted">
+                Sem janelas recentes
+              </div>
+            </td>
+            <td>
+              <template v-if="source.nowPlaying">
+                {{ source.nowPlaying.title || source.nowPlaying.recordingDocumentId }}
+                <div class="muted">{{ source.nowPlaying.artist || '—' }}</div>
+              </template>
+              <span v-else-if="source.capturing" class="muted"
+                >Nenhuma passagem aberta</span
+              >
+              <span v-else class="muted">—</span>
+            </td>
             <td>
               <span
-                v-if="source.lastWindow && !source.lastWindow.decision"
+                v-if="recognizing(source.lastWindow)"
                 class="recognize-wait"
               >
                 <BusySpinner compact quiet label="A processar" />
                 A reconhecer
               </span>
+              <StatusBadge
+                v-else-if="source.lastWindow?.status === 'failed'"
+                value="failed"
+              />
               <StatusBadge v-else :value="source.lastWindow?.decision" />
+              <div
+                v-if="source.lastWindow?.decision === 'accepted'"
+                class="muted"
+              >
+                {{ source.lastWindow.title || source.lastWindow.recordingDocumentId }}
+              </div>
+              <div
+                v-if="source.lastWindow?.status === 'failed' && source.lastWindow.errorMessage"
+                class="muted"
+              >
+                {{ source.lastWindow.errorMessage }}
+              </div>
               <div class="muted mono">
                 {{ formatLuanda(source.lastWindow?.startedAt) }}
               </div>
@@ -91,6 +125,22 @@
                 >
                   Parar
                 </button>
+                <button
+                  v-if="canWrite && source.status !== 'running'"
+                  class="secondary"
+                  type="button"
+                  @click="openEdit(source)"
+                >
+                  Alterar
+                </button>
+                <button
+                  v-if="canWrite && source.status !== 'running' && !source.hasHistory"
+                  class="danger"
+                  type="button"
+                  @click="openDelete(source)"
+                >
+                  Eliminar
+                </button>
               </div>
             </td>
           </tr>
@@ -110,11 +160,15 @@
     <SideDrawer
       :open="drawerOpen"
       eyebrow="Monitorização"
-      title="Nova fonte"
-      description="O dispositivo é lido pelo captador no computador, não pelo browser."
-      @close="drawerOpen = false"
+      :title="editingId ? 'Alterar fonte' : 'Nova fonte'"
+      :description="
+        editingId
+          ? 'A fonte tem de estar parada. O histórico de passagens mantém-se ligado a esta fonte.'
+          : 'O dispositivo é lido pelo captador no computador, não pelo browser.'
+      "
+      @close="closeDrawer"
     >
-      <form id="source-form" @submit.prevent="createSource">
+      <form id="source-form" @submit.prevent="saveSource">
         <label
           >Nome
           <input v-model="form.name" required maxlength="128" />
@@ -137,12 +191,42 @@
         <p v-if="formError" class="error">{{ formError }}</p>
       </form>
       <template #footer>
-        <button class="secondary" type="button" @click="drawerOpen = false">
+        <button class="secondary" type="button" @click="closeDrawer">
           Cancelar
         </button>
         <button type="submit" form="source-form" :disabled="saving">
           <BusySpinner v-if="saving" quiet />
-          {{ saving ? 'A criar…' : 'Criar fonte' }}
+          {{
+            saving
+              ? editingId
+                ? 'A guardar…'
+                : 'A criar…'
+              : editingId
+                ? 'Guardar'
+                : 'Criar fonte'
+          }}
+        </button>
+      </template>
+    </SideDrawer>
+    <SideDrawer
+      :open="Boolean(deleting)"
+      eyebrow="Monitorização"
+      title="Eliminar fonte"
+      description="Só é possível eliminar uma fonte parada e sem histórico de captação."
+      @close="deleting = null"
+    >
+      <p v-if="deleting">
+        Eliminar <strong>{{ deleting.name }}</strong>? Esta acção não pode ser
+        anulada.
+      </p>
+      <p v-if="formError" class="error">{{ formError }}</p>
+      <template #footer>
+        <button class="secondary" type="button" @click="deleting = null">
+          Cancelar
+        </button>
+        <button class="danger" type="button" :disabled="saving" @click="deleteSource">
+          <BusySpinner v-if="saving" quiet />
+          {{ saving ? 'A eliminar…' : 'Eliminar' }}
         </button>
       </template>
     </SideDrawer>
@@ -158,7 +242,20 @@ import {
 
 type LastWindow = {
   startedAt: string
+  status: string
   decision: string | null
+  recordingDocumentId: string | null
+  title: string | null
+  artist: string | null
+  errorMessage: string | null
+}
+type NowPlaying = {
+  id: string
+  recordingDocumentId: string
+  title: string | null
+  artist: string | null
+  startedAt: string
+  endedAt: string
 }
 type Source = {
   id: string
@@ -167,7 +264,10 @@ type Source = {
   locator: string
   status: string
   errorMessage: string | null
+  capturing: boolean
+  hasHistory: boolean
   lastWindow: LastWindow | null
+  nowPlaying: NowPlaying | null
 }
 
 const route = useRoute()
@@ -181,12 +281,19 @@ const loadError = ref('')
 const formError = ref('')
 const saving = ref(false)
 const drawerOpen = ref(false)
+const editingId = ref<string | null>(null)
+const deleting = ref<Source | null>(null)
 const sources = ref<Source[]>([])
 const page = ref(queryPage(route.query.page))
 const pageSize = ref(queryPageSize(route.query.limit))
 const total = ref(0)
 const runningBrowserSource = ref<Source | null>(null)
 const micActive = ref(false)
+const micSourceId = ref<string | null>(null)
+const micSourceName = computed(() => {
+  const current = sources.value.find((source) => source.id === micSourceId.value)
+  return current?.name || runningBrowserSource.value?.name || 'esta fonte'
+})
 const form = reactive({
   name: '',
   kind: 'browser' as Source['kind'],
@@ -195,7 +302,6 @@ const form = reactive({
 
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let micStop: (() => void) | null = null
-let micSourceId: string | null = null
 
 async function syncQuery() {
   const query: Record<string, string> = {}
@@ -224,9 +330,9 @@ async function loadSources(quiet = false) {
     total.value = payload.total
     runningBrowserSource.value = payload.runningBrowserSource
     loadError.value = ''
-    if (micSourceId) {
+    if (micSourceId.value) {
       const current = await requestFetch<Source>(
-        `/api/v1/monitor-sources/${micSourceId}`,
+        `/api/v1/monitor-sources/${micSourceId.value}`,
       )
       if (current.status !== 'running') stopMicrophone()
     }
@@ -249,23 +355,91 @@ async function onPageSize(next: number) {
   await loadSources()
 }
 
-async function createSource() {
+function recognizing(window: LastWindow | null) {
+  return Boolean(
+    window &&
+      !window.decision &&
+      (window.status === 'pending' || window.status === 'processing'),
+  )
+}
+
+function resetForm() {
+  form.name = ''
+  form.kind = 'browser'
+  form.locator = ''
+  formError.value = ''
+}
+
+function openCreate() {
+  editingId.value = null
+  resetForm()
+  drawerOpen.value = true
+}
+
+function openEdit(source: Source) {
+  editingId.value = source.id
+  form.name = source.name
+  form.kind = source.kind
+  form.locator = source.kind === 'browser' ? '' : source.locator
+  formError.value = ''
+  drawerOpen.value = true
+}
+
+function closeDrawer() {
+  drawerOpen.value = false
+  editingId.value = null
+}
+
+function openDelete(source: Source) {
+  formError.value = ''
+  deleting.value = source
+}
+
+async function saveSource() {
+  saving.value = true
+  formError.value = ''
+  const body = {
+    name: form.name,
+    kind: form.kind,
+    locator: form.kind === 'browser' ? 'microfone' : form.locator,
+  }
+  try {
+    if (editingId.value) {
+      await $fetch(`/api/v1/monitor-sources/${editingId.value}`, {
+        method: 'PATCH',
+        body,
+      })
+      toast.push('ok', 'Fonte alterada.')
+    } else {
+      await $fetch('/api/v1/monitor-sources', {
+        method: 'POST',
+        body,
+      })
+      toast.push('ok', 'Fonte criada.')
+      page.value = 1
+    }
+    closeDrawer()
+    resetForm()
+    await loadSources()
+  } catch (cause) {
+    formError.value = errorMessage(cause)
+    toast.push('error', formError.value)
+  } finally {
+    saving.value = false
+  }
+}
+
+async function deleteSource() {
+  if (!deleting.value) return
   saving.value = true
   formError.value = ''
   try {
-    await $fetch('/api/v1/monitor-sources', {
-      method: 'POST',
-      body: {
-        name: form.name,
-        kind: form.kind,
-        locator: form.kind === 'browser' ? 'microfone' : form.locator,
-      },
+    await $fetch(`/api/v1/monitor-sources/${deleting.value.id}`, {
+      method: 'DELETE',
     })
-    form.name = ''
-    form.locator = ''
-    drawerOpen.value = false
-    toast.push('ok', 'Fonte criada.')
-    page.value = 1
+    deleting.value = null
+    toast.push('ok', 'Fonte eliminada.')
+    if (sources.value.length === 1 && page.value > 1) page.value -= 1
     await loadSources()
   } catch (cause) {
     formError.value = errorMessage(cause)
@@ -291,7 +465,8 @@ async function startSource(source: Source) {
 
 async function stopSource(source: Source) {
   try {
-    if (source.kind === 'browser') stopMicrophone()
+    if (source.kind === 'browser' && micSourceId.value === source.id)
+      stopMicrophone()
     await $fetch(`/api/v1/monitor-sources/${source.id}/stop`, {
       method: 'POST',
       body: {},
@@ -322,10 +497,10 @@ async function startMicrophone(sourceId: string) {
   const hopSamples = Math.round(context.sampleRate * 2)
   let sinceHop = 0
   let sending = false
-  micSourceId = sourceId
+  micSourceId.value = sourceId
 
   processor.port.onmessage = (event: MessageEvent<Float32Array>) => {
-    if (micSourceId !== sourceId) return
+    if (micSourceId.value !== sourceId) return
     const samples = event.data
     chunks.push(samples)
     collected += samples.length
@@ -388,7 +563,7 @@ async function startMicrophone(sourceId: string) {
     void context.close()
     micActive.value = false
     micStop = null
-    micSourceId = null
+    micSourceId.value = null
   }
 }
 

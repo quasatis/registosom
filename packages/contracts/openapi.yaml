@@ -121,15 +121,17 @@
           { "name": "page", "in": "query", "schema": { "type": "integer" } },
           { "name": "limit", "in": "query", "schema": { "type": "integer" } }
         ],
-        "responses": { "200": { "description": "Página de fontes" } }
+        "responses": { "200": { "description": "Página de fontes, com captação recente e passagem aberta por fonte" } }
       },
       "post": { "summary": "Criar fonte de monitorização", "security": [{ "bearer": [] }], "responses": { "201": { "description": "Fonte criada" } } }
     },
     "/api/v1/monitor-sources/{id}": {
-      "get": { "summary": "Consultar fonte de monitorização", "security": [{ "bearer": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Fonte" } } }
+      "get": { "summary": "Consultar fonte de monitorização", "security": [{ "bearer": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Fonte" } } },
+      "patch": { "summary": "Alterar fonte de monitorização parada", "security": [{ "bearer": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Fonte alterada" }, "409": { "description": "Fonte em execução" } } },
+      "delete": { "summary": "Eliminar fonte sem histórico de captação", "security": [{ "bearer": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "204": { "description": "Fonte eliminada" }, "409": { "description": "Fonte em execução ou com histórico" } } }
     },
     "/api/v1/monitor-sources/{id}/start": {
-      "post": { "summary": "Iniciar monitorização da fonte", "security": [{ "bearer": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Fonte em execução" } } }
+      "post": { "summary": "Iniciar monitorização da fonte. Um microfone em execução pára os outros microfones da organização.", "security": [{ "bearer": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Fonte em execução" } } }
     },
     "/api/v1/monitor-sources/{id}/stop": {
       "post": { "summary": "Parar monitorização da fonte", "security": [{ "bearer": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Fonte parada" } } }

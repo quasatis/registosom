@@ -3,7 +3,7 @@
     <PageHeader
       eyebrow="Operação"
       title="Passagens"
-      description="Cada linha é uma passagem agregada. As horas estão no fuso de Luanda."
+      description="Cada linha é uma passagem agregada numa fonte. As horas estão no fuso de Luanda."
     >
       <template #actions>
         <span class="live-indicator">
@@ -13,6 +13,34 @@
         <span v-if="!pending && !error">{{ countLabel }}</span>
       </template>
     </PageHeader>
+    <section v-if="liveSources.length" class="panel now-playing-board">
+      <div class="section-head">
+        <h2>A tocar agora</h2>
+      </div>
+      <div class="source-strip">
+        <div
+          v-for="source in liveSources"
+          :key="source.id"
+          class="source-card"
+        >
+          <div>
+            <strong>
+              <span v-if="source.capturing" class="live-dot" />
+              {{ source.name }}
+            </strong>
+            <div v-if="source.nowPlaying">
+              {{ source.nowPlaying.title || source.nowPlaying.recordingDocumentId }}
+              <div class="muted">{{ source.nowPlaying.artist || '—' }}</div>
+            </div>
+            <div v-else-if="source.capturing" class="muted">
+              Nenhuma passagem aberta
+            </div>
+            <div v-else class="muted">Sem janelas recentes</div>
+          </div>
+          <StatusBadge :value="source.status" />
+        </div>
+      </div>
+    </section>
     <FilterBar @submit="applyFilters">
       <label
         >Fonte
@@ -91,7 +119,17 @@ import {
   queryText,
 } from '~/composables/pagination'
 
-type Source = { id: string; name: string }
+type Source = {
+  id: string
+  name: string
+  status: string
+  capturing: boolean
+  nowPlaying: {
+    recordingDocumentId: string
+    title: string | null
+    artist: string | null
+  } | null
+}
 type Airplay = {
   id: string
   sourceName: string
@@ -136,6 +174,11 @@ const countLabel = computed(() => {
   if (total.value === 1) return '1 passagem'
   return `${total.value} passagens`
 })
+const liveSources = computed(() =>
+  sources.value.filter(
+    (source) => source.status === 'running' || source.capturing || source.nowPlaying,
+  ),
+)
 
 async function syncQuery() {
   const query: Record<string, string> = {}
@@ -164,8 +207,14 @@ async function load(quiet = false) {
     if (appliedSourceId.value) query.set('sourceId', appliedSourceId.value)
     if (bounds.from) query.set('from', bounds.from)
     if (bounds.to) query.set('to', bounds.to)
-    const payload = await requestFetch<AirplayPage>(`/api/v1/airplays?${query}`)
+    const [payload, sourcePayload] = await Promise.all([
+      requestFetch<AirplayPage>(`/api/v1/airplays?${query}`),
+      requestFetch<{ data: Source[] }>(
+        `/api/v1/monitor-sources?limit=${LOOKUP_LIMIT}`,
+      ).catch(() => ({ data: sources.value })),
+    ])
     if (stopped || seq !== requestSeq) return
+    sources.value = sourcePayload.data
     airplays.value = payload.data
     total.value = payload.total
     page.value = payload.page
@@ -201,14 +250,6 @@ async function onPageSize(next: number) {
 }
 
 onMounted(async () => {
-  try {
-    const payload = await requestFetch<{ data: Source[] }>(
-      `/api/v1/monitor-sources?limit=${LOOKUP_LIMIT}`,
-    )
-    sources.value = payload.data
-  } catch {
-    sources.value = []
-  }
   await load()
   if (stopped) return
   pollTimer = setInterval(() => {

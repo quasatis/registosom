@@ -589,8 +589,7 @@ export async function buildApp() {
       "SELECT * FROM monitor_source WHERE organisation_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?",
       [user.organisationId, limit, offset],
     );
-    const data = [];
-    for (const row of rows) data.push(await monitorSourcePayload(row));
+    const data = await monitorSourcePayloads(rows);
     const runningBrowser = await query<SqlRow>(
       "SELECT * FROM monitor_source WHERE organisation_id = ? AND kind = 'browser' AND status = 'running' ORDER BY created_at DESC LIMIT 1",
       [user.organisationId],
@@ -627,9 +626,62 @@ export async function buildApp() {
     return monitorSourcePayload(source);
   });
 
+  app.patch("/api/v1/monitor-sources/:id", async (request) => {
+    const user = await authenticate(request, WRITE_ROLES);
+    const source = await ownedSource(user.organisationId, (request.params as { id: string }).id);
+    if (source.status === "running") {
+      throw new HttpError(409, "SOURCE_RUNNING", "Pare a fonte antes de a alterar.");
+    }
+    const body = monitorSourceSchema.parse(request.body);
+    const locator = body.kind === "browser" ? "microfone" : body.locator;
+    await query(
+      `UPDATE monitor_source
+       SET name = ?, kind = ?, locator = ?, error_message = NULL, updated_at = UTC_TIMESTAMP(3)
+       WHERE id = ?`,
+      [body.name, body.kind, locator, source.id],
+    );
+    await audit(
+      user,
+      "alteração de fonte de monitorização",
+      "monitor_source",
+      String(source.id),
+      { name: source.name, kind: source.kind, locator: source.locator },
+      { name: body.name, kind: body.kind, locator },
+    );
+    return monitorSourcePayload(await ownedSource(user.organisationId, String(source.id)));
+  });
+
+  app.delete("/api/v1/monitor-sources/:id", async (request, reply) => {
+    const user = await authenticate(request, WRITE_ROLES);
+    const source = await ownedSource(user.organisationId, (request.params as { id: string }).id);
+    if (source.status === "running") {
+      throw new HttpError(409, "SOURCE_RUNNING", "Pare a fonte antes de a eliminar.");
+    }
+    if (await sourceHasHistory(String(source.id))) {
+      throw new HttpError(
+        409,
+        "SOURCE_HAS_HISTORY",
+        "A fonte já tem histórico de captação e não pode ser eliminada.",
+      );
+    }
+    await query("DELETE FROM monitor_source WHERE id = ?", [source.id]);
+    await audit(
+      user,
+      "eliminação de fonte de monitorização",
+      "monitor_source",
+      String(source.id),
+      { name: source.name, kind: source.kind, locator: source.locator },
+      null,
+    );
+    return reply.code(204).send();
+  });
+
   app.post("/api/v1/monitor-sources/:id/start", async (request) => {
     const user = await authenticate(request, WRITE_ROLES);
     const source = await ownedSource(user.organisationId, (request.params as { id: string }).id);
+    if (source.kind === "browser") {
+      await stopOtherBrowserSources(user, String(source.id));
+    }
     await query(
       `UPDATE monitor_source
        SET status = 'running', error_message = NULL, candidate_recording_id = NULL, candidate_started_at = NULL,
@@ -644,14 +696,7 @@ export async function buildApp() {
   app.post("/api/v1/monitor-sources/:id/stop", async (request) => {
     const user = await authenticate(request, WRITE_ROLES);
     const source = await ownedSource(user.organisationId, (request.params as { id: string }).id);
-    await query(
-      "UPDATE monitor_source SET status = 'stopped', error_message = NULL, updated_at = UTC_TIMESTAMP(3) WHERE id = ?",
-      [source.id],
-    );
-    await query(
-      "UPDATE airplay SET status = 'closed', updated_at = UTC_TIMESTAMP(3) WHERE source_id = ? AND status = 'open'",
-      [source.id],
-    );
+    await stopMonitorSource(String(source.id));
     await audit(user, "paragem de monitorização", "monitor_source", String(source.id), { status: source.status }, { status: "stopped" });
     return monitorSourcePayload(await ownedSource(user.organisationId, String(source.id)));
   });
@@ -1177,35 +1222,147 @@ async function ownedSource(organisationId: string, id: string) {
   return source;
 }
 
-async function monitorSourcePayload(row: SqlRow) {
-  const windows = await query<SqlRow>(
-    `SELECT id, started_at, ended_at, status, decision, recording_document_id, offset_ms, error_message
-     FROM monitor_window WHERE source_id = ? ORDER BY started_at DESC LIMIT 1`,
-    [row.id],
+const CAPTURE_FRESH_MS = 20_000;
+
+function windowIsFresh(startedAt: unknown): boolean {
+  const started = new Date(startedAt as string).getTime();
+  return Number.isFinite(started) && Date.now() - started <= CAPTURE_FRESH_MS;
+}
+
+async function recordingTitleMap() {
+  try {
+    const recordings = await listRecordings();
+    return new Map(recordings.map((item) => [item.documentId, item]));
+  } catch {
+    return new Map<string, { title: string; artist: string }>();
+  }
+}
+
+async function stopMonitorSource(sourceId: string) {
+  await query(
+    "UPDATE monitor_source SET status = 'stopped', error_message = NULL, updated_at = UTC_TIMESTAMP(3) WHERE id = ?",
+    [sourceId],
   );
-  const last = windows[0];
-  return {
-    id: row.id,
-    name: row.name,
-    kind: row.kind,
-    locator: row.locator,
-    status: row.status,
-    errorMessage: row.error_message,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    lastWindow: last
-      ? {
-          id: last.id,
-          startedAt: last.started_at,
-          endedAt: last.ended_at,
-          status: last.status,
-          decision: last.decision,
-          recordingDocumentId: last.recording_document_id,
-          offsetMs: last.offset_ms,
-          errorMessage: last.error_message,
-        }
-      : null,
-  };
+  await query(
+    "UPDATE airplay SET status = 'closed', updated_at = UTC_TIMESTAMP(3) WHERE source_id = ? AND status = 'open'",
+    [sourceId],
+  );
+}
+
+async function sourceHistoryIds(ids: string[]) {
+  if (!ids.length) return new Set<string>();
+  const placeholders = ids.map(() => "?").join(",");
+  const rows = await query<SqlRow>(
+    `SELECT source_id FROM monitor_window WHERE source_id IN (${placeholders})
+     UNION
+     SELECT source_id FROM airplay WHERE source_id IN (${placeholders})
+     UNION
+     SELECT source_id FROM coverage_interval WHERE source_id IN (${placeholders})`,
+    [...ids, ...ids, ...ids],
+  );
+  return new Set(rows.map((row) => String(row.source_id)));
+}
+
+async function sourceHasHistory(sourceId: string) {
+  const ids = await sourceHistoryIds([sourceId]);
+  return ids.has(sourceId);
+}
+
+async function stopOtherBrowserSources(user: AuthUser, keepId: string) {
+  const others = await query<SqlRow>(
+    "SELECT id, status FROM monitor_source WHERE organisation_id = ? AND kind = 'browser' AND status = 'running' AND id <> ?",
+    [user.organisationId, keepId],
+  );
+  for (const other of others) {
+    await stopMonitorSource(String(other.id));
+    await audit(
+      user,
+      "paragem de monitorização",
+      "monitor_source",
+      String(other.id),
+      { status: other.status },
+      { status: "stopped", reason: "outro microfone iniciado" },
+    );
+  }
+}
+
+async function monitorSourcePayload(row: SqlRow) {
+  const [payload] = await monitorSourcePayloads([row]);
+  return payload;
+}
+
+async function monitorSourcePayloads(rows: SqlRow[]) {
+  if (!rows.length) return [];
+  const ids = rows.map((row) => String(row.id));
+  const placeholders = ids.map(() => "?").join(",");
+  const windows = await query<SqlRow>(
+    `SELECT w.id, w.source_id, w.started_at, w.ended_at, w.status, w.decision, w.recording_document_id, w.offset_ms, w.error_message
+     FROM monitor_window w
+     INNER JOIN (
+       SELECT source_id, MAX(started_at) AS started_at
+       FROM monitor_window
+       WHERE source_id IN (${placeholders})
+       GROUP BY source_id
+     ) latest ON latest.source_id = w.source_id AND latest.started_at = w.started_at`,
+    ids,
+  );
+  const airplays = await query<SqlRow>(
+    `SELECT * FROM airplay WHERE status = 'open' AND source_id IN (${placeholders}) ORDER BY started_at DESC`,
+    ids,
+  );
+  const titles = await recordingTitleMap();
+  const historyIds = await sourceHistoryIds(ids);
+  const lastBySource = new Map(windows.map((window) => [String(window.source_id), window]));
+  const playBySource = new Map<string, SqlRow>();
+  for (const play of airplays) {
+    const sourceId = String(play.source_id);
+    if (!playBySource.has(sourceId)) playBySource.set(sourceId, play);
+  }
+  return rows.map((row) => {
+    const last = lastBySource.get(String(row.id));
+    const play = playBySource.get(String(row.id));
+    const lastRecording = last?.recording_document_id
+      ? titles.get(String(last.recording_document_id))
+      : undefined;
+    const playRecording = play ? titles.get(String(play.recording_document_id)) : undefined;
+    const capturing = String(row.status) === "running" && Boolean(last) && windowIsFresh(last?.started_at);
+    return {
+      id: row.id,
+      name: row.name,
+      kind: row.kind,
+      locator: row.locator,
+      status: row.status,
+      errorMessage: row.error_message,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      capturing,
+      hasHistory: historyIds.has(String(row.id)),
+      lastWindow: last
+        ? {
+            id: last.id,
+            startedAt: last.started_at,
+            endedAt: last.ended_at,
+            status: last.status,
+            decision: last.decision,
+            recordingDocumentId: last.recording_document_id,
+            title: lastRecording?.title ?? null,
+            artist: lastRecording?.artist ?? null,
+            offsetMs: last.offset_ms,
+            errorMessage: last.error_message,
+          }
+        : null,
+      nowPlaying: play
+        ? {
+            id: play.id,
+            recordingDocumentId: play.recording_document_id,
+            title: playRecording?.title ?? null,
+            artist: playRecording?.artist ?? null,
+            startedAt: play.started_at,
+            endedAt: play.ended_at,
+          }
+        : null,
+    };
+  });
 }
 
 type UsageReportQuery = {

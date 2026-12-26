@@ -118,8 +118,24 @@
                 class="source-card"
               >
                 <div>
-                  <strong>{{ source.name }}</strong>
-                  <div class="muted">{{ labelOf(source.kind) }}</div>
+                  <strong>
+                    <span v-if="source.capturing" class="live-dot" />
+                    {{ source.name }}
+                  </strong>
+                  <div class="muted">
+                    {{ labelOf(source.kind) }}
+                    <template v-if="source.capturing"> · A captar</template>
+                    <template v-else-if="source.status === 'running'">
+                      · Sem janelas recentes</template
+                    >
+                  </div>
+                  <div v-if="source.nowPlaying">
+                    {{ source.nowPlaying.title || source.nowPlaying.recordingDocumentId }}
+                    <div class="muted">{{ source.nowPlaying.artist || '—' }}</div>
+                  </div>
+                  <div v-else-if="source.capturing" class="muted">
+                    Nenhuma passagem aberta
+                  </div>
                 </div>
                 <StatusBadge :value="source.status" />
               </div>
@@ -173,6 +189,12 @@ type Source = {
   name: string
   kind: string
   status: string
+  capturing: boolean
+  nowPlaying: {
+    recordingDocumentId: string
+    title: string | null
+    artist: string | null
+  } | null
 }
 type Airplay = {
   id: string

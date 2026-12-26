@@ -5,75 +5,130 @@
       title="Relatórios"
       description="O tempo sem janelas é sem captação. Não prova ausência de música. As horas estão no fuso de Luanda."
     />
-    <FilterBar @submit="applyFilters">
-      <label
-        >Fonte
-        <select v-model="sourceId">
-          <option value="">Todas</option>
-          <option v-for="source in sources" :key="source.id" :value="source.id">
-            {{ source.name }}
-          </option>
-        </select>
-      </label>
-      <label
-        >Gravação
-        <select v-model="recordingId">
-          <option value="">Todas</option>
-          <option
-            v-for="recording in recordings"
-            :key="recording.documentId"
-            :value="recording.documentId"
+    <form class="report-toolbar" @submit.prevent="applyPeriod">
+      <div class="report-period">
+        <label
+          >De
+          <input v-model="fromDay" type="date" required />
+        </label>
+        <label
+          >Até
+          <input v-model="toDay" type="date" required />
+        </label>
+      </div>
+      <div class="report-toolbar-actions">
+        <button
+          class="secondary"
+          type="button"
+          @click="openFilters"
+        >
+          Filtros<span v-if="extraFilterCount"> · {{ extraFilterCount }}</span>
+        </button>
+        <button type="submit" :disabled="pending">
+          <BusySpinner v-if="pending" quiet />
+          {{ pending ? 'A filtrar…' : 'Filtrar' }}
+        </button>
+      </div>
+    </form>
+    <div v-if="filterChips.length" class="report-filter-chips">
+      <button
+        v-for="chip in filterChips"
+        :key="chip.id"
+        class="chip"
+        type="button"
+        @click="clearChip(chip.id)"
+      >
+        {{ chip.label }}
+        <span aria-hidden="true">×</span>
+      </button>
+      <button class="chip" type="button" @click="clearExtraFilters">
+        Limpar filtros
+      </button>
+    </div>
+    <SideDrawer
+      :open="filtersOpen"
+      eyebrow="Relatórios"
+      title="Filtros"
+      description="Fonte, gravação e estado aplicam-se ao período escolhido. A exportação usa os filtros já aplicados."
+      @close="closeFilters"
+    >
+      <form id="report-filters" @submit.prevent="applyDrawerFilters">
+        <label
+          >Fonte
+          <select v-model="sourceId">
+            <option value="">Todas</option>
+            <option
+              v-for="source in sources"
+              :key="source.id"
+              :value="source.id"
+            >
+              {{ source.name }}
+            </option>
+          </select>
+        </label>
+        <label
+          >Gravação
+          <select v-model="recordingId">
+            <option value="">Todas</option>
+            <option
+              v-for="recording in recordings"
+              :key="recording.documentId"
+              :value="recording.documentId"
+            >
+              {{ recording.title }} — {{ recording.artist }}
+            </option>
+          </select>
+        </label>
+        <label
+          >Estado
+          <select v-model="status">
+            <option value="">Todos</option>
+            <option value="open">Aberta</option>
+            <option value="closed">Fechada</option>
+          </select>
+        </label>
+      </form>
+      <div class="report-export">
+        <p class="muted">Exportar o relatório aplicado</p>
+        <div class="row">
+          <button
+            class="secondary"
+            type="button"
+            :disabled="pending || Boolean(exporting) || !report"
+            @click="exportReport('csv')"
           >
-            {{ recording.title }} — {{ recording.artist }}
-          </option>
-        </select>
-      </label>
-      <label
-        >De
-        <input v-model="fromDay" type="date" required />
-      </label>
-      <label
-        >Até
-        <input v-model="toDay" type="date" required />
-      </label>
-      <label
-        >Estado
-        <select v-model="status">
-          <option value="">Todos</option>
-          <option value="open">Aberta</option>
-          <option value="closed">Fechada</option>
-        </select>
-      </label>
-      <template #actions>
-        <button
-          class="secondary"
-          type="button"
-          :disabled="pending || Boolean(exporting) || !report"
-          @click="exportReport('csv')"
-        >
-          <BusySpinner v-if="exporting === 'csv'" quiet />
-          {{ exporting === 'csv' ? 'A exportar…' : 'CSV' }}
+            <BusySpinner v-if="exporting === 'csv'" quiet />
+            {{ exporting === 'csv' ? 'A exportar…' : 'CSV' }}
+          </button>
+          <button
+            class="secondary"
+            type="button"
+            :disabled="pending || Boolean(exporting) || !report"
+            @click="exportReport('xlsx')"
+          >
+            <BusySpinner v-if="exporting === 'xlsx'" quiet />
+            {{ exporting === 'xlsx' ? 'A exportar…' : 'Excel' }}
+          </button>
+          <button
+            class="secondary"
+            type="button"
+            :disabled="pending || Boolean(exporting) || !report"
+            @click="exportReport('pdf')"
+          >
+            <BusySpinner v-if="exporting === 'pdf'" quiet />
+            {{ exporting === 'pdf' ? 'A exportar…' : 'PDF' }}
+          </button>
+        </div>
+      </div>
+      <template #footer>
+        <button class="secondary" type="button" @click="closeFilters">
+          Cancelar
         </button>
-        <button
-          class="secondary"
-          type="button"
-          :disabled="pending || Boolean(exporting) || !report"
-          @click="exportReport('xlsx')"
-        >
-          <BusySpinner v-if="exporting === 'xlsx'" quiet />
-          {{ exporting === 'xlsx' ? 'A exportar…' : 'Excel' }}
-        </button>
-        <button
-          class="secondary"
-          type="button"
-          :disabled="pending || Boolean(exporting) || !report"
-          @click="exportReport('pdf')"
-        >
-          <BusySpinner v-if="exporting === 'pdf'" quiet />
-          {{ exporting === 'pdf' ? 'A exportar…' : 'PDF' }}
+        <button type="submit" form="report-filters" :disabled="pending">
+          Aplicar filtros
         </button>
       </template>
-    </FilterBar>
+    </SideDrawer>
     <p v-if="error" class="error">{{ error }}</p>
     <section v-if="pending && !report" class="panel">
       <p class="load-status">
@@ -319,6 +374,7 @@ const report = ref<UsageReport | null>(null)
 const pending = ref(true)
 const exporting = ref<'csv' | 'xlsx' | 'pdf' | null>(null)
 const error = ref('')
+const filtersOpen = ref(false)
 
 const playCountLabel = computed(() => {
   const count = report.value?.airplays.total ?? 0
@@ -328,14 +384,63 @@ const unknownCountLabel = computed(() => {
   const count = report.value?.unknowns.total ?? 0
   return count === 1 ? '1 janela' : `${count} janelas`
 })
+const extraFilterCount = computed(() => {
+  return [applied.sourceId, applied.recordingId, applied.status].filter(Boolean)
+    .length
+})
+const filterChips = computed(() => {
+  const chips: Array<{ id: 'sourceId' | 'recordingId' | 'status'; label: string }> =
+    []
+  if (applied.sourceId) {
+    const source = sources.value.find((item) => item.id === applied.sourceId)
+    chips.push({
+      id: 'sourceId',
+      label: `Fonte: ${source?.name || applied.sourceId}`,
+    })
+  }
+  if (applied.recordingId) {
+    const recording = recordings.value.find(
+      (item) => item.documentId === applied.recordingId,
+    )
+    chips.push({
+      id: 'recordingId',
+      label: recording
+        ? `Gravação: ${recording.title} — ${recording.artist}`
+        : `Gravação: ${applied.recordingId}`,
+    })
+  }
+  if (applied.status) {
+    chips.push({
+      id: 'status',
+      label: `Estado: ${applied.status === 'open' ? 'Aberta' : 'Fechada'}`,
+    })
+  }
+  return chips
+})
+
+function restoreDraftFilters() {
+  sourceId.value = applied.sourceId
+  recordingId.value = applied.recordingId
+  status.value = applied.status
+}
+
+function openFilters() {
+  restoreDraftFilters()
+  filtersOpen.value = true
+}
+
+function closeFilters() {
+  restoreDraftFilters()
+  filtersOpen.value = false
+}
 
 async function syncQuery() {
   const query: Record<string, string> = {}
-  if (sourceId.value) query.sourceId = sourceId.value
-  if (recordingId.value) query.recordingId = recordingId.value
-  if (fromDay.value) query.from = fromDay.value
-  if (toDay.value) query.to = toDay.value
-  if (status.value) query.status = status.value
+  if (applied.sourceId) query.sourceId = applied.sourceId
+  if (applied.recordingId) query.recordingId = applied.recordingId
+  if (applied.fromDay) query.from = applied.fromDay
+  if (applied.toDay) query.to = applied.toDay
+  if (applied.status) query.status = applied.status
   if (page.value > 1) query.page = String(page.value)
   if (pageSize.value !== DEFAULT_PAGE_SIZE) query.limit = String(pageSize.value)
   if (unknownPage.value > 1) query.unknownPage = String(unknownPage.value)
@@ -348,11 +453,6 @@ async function syncQuery() {
 async function load() {
   pending.value = true
   error.value = ''
-  applied.sourceId = sourceId.value
-  applied.recordingId = recordingId.value
-  applied.fromDay = fromDay.value
-  applied.toDay = toDay.value
-  applied.status = status.value
   try {
     if (applied.toDay < applied.fromDay) {
       throw new Error(
@@ -390,7 +490,39 @@ async function load() {
   }
 }
 
-async function applyFilters() {
+async function applyPeriod() {
+  applied.fromDay = fromDay.value
+  applied.toDay = toDay.value
+  page.value = 1
+  unknownPage.value = 1
+  await load()
+}
+
+async function applyDrawerFilters() {
+  applied.sourceId = sourceId.value
+  applied.recordingId = recordingId.value
+  applied.status = status.value
+  applied.fromDay = fromDay.value
+  applied.toDay = toDay.value
+  page.value = 1
+  unknownPage.value = 1
+  filtersOpen.value = false
+  await load()
+}
+
+async function clearChip(id: 'sourceId' | 'recordingId' | 'status') {
+  applied[id] = ''
+  restoreDraftFilters()
+  page.value = 1
+  unknownPage.value = 1
+  await load()
+}
+
+async function clearExtraFilters() {
+  applied.sourceId = ''
+  applied.recordingId = ''
+  applied.status = ''
+  restoreDraftFilters()
   page.value = 1
   unknownPage.value = 1
   await load()
